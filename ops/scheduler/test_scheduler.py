@@ -232,6 +232,8 @@ class HostFilesTest(unittest.TestCase):
                 s.read_token(p)
             os.chmod(p, 0o600)
             self.assertEqual(s.read_token(p), "github_pat_x")
+            with self.assertRaises(SystemExit):
+                s.read_token(os.path.join(d, "missing"))
 
     def test_state_round_trips(self):
         with tempfile.TemporaryDirectory() as d:

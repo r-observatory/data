@@ -307,7 +307,10 @@ def trim_log(path):
 
 
 def read_token(path):
-    st = os.stat(path)
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        raise SystemExit(f"no token at {path}; see ops/scheduler/README.md in r-observatory/data")
     if st.st_mode & 0o077:
         raise SystemExit(f"{path} is readable by others; chmod 600 it")
     with open(path) as f:
