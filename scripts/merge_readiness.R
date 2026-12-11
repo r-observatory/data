@@ -45,6 +45,10 @@ readiness_earliest_hour <- function() 18L
 #' has. A pipeline that breaks must not be able to freeze the whole site, so
 #' waiting is always bounded. Late sources are named rather than passed over.
 #' Must sit after readiness_earliest_hour, or it would never be reachable.
+#'
+#' This bounds the wait only within a day, and only if a run lands after it. A
+#' window from readiness_earliest_hour to midnight with no merge in it is caught
+#' separately, by `missed_window` in merge_readiness().
 readiness_deadline_hour <- function() 22L
 
 #' Below this declared threshold a source publishes many times a day rather than
@@ -145,13 +149,28 @@ merge_readiness <- function(meta, last_merge_at, now_iso,
   # `ready` is already FALSE. Kept so this line states a rule about the hour
   # rather than an accident of how a bad clock happens to fail elsewhere.
   past_earliest <- is.na(hour) || hour >= earliest_hour
+  evening_merge <- past_earliest && (ready || past_deadline)
 
-  should <- trigger && cooldown_ok && past_earliest && (ready || past_deadline)
+  # The hold and the deadline are hours of the day, so both act only when a run
+  # lands in that day's window. When none does, the next day resets the hold and
+  # every later run waits for the earliest hour again: nothing bounds the wait
+  # across days, and the site stops updating with every run green. So a whole
+  # window passing without a merge is itself the deadline, and the next run
+  # merges whatever the hour. The window is yesterday's: today's is still to
+  # come, or under way and governed by the deadline.
+  window_start_s <- if (is.na(day0)) NA_real_ else day0 - (24 - earliest_hour) * 3600
+  missed_window <- !is.na(last_s) && !is.na(window_start_s) && last_s < window_start_s
+
+  should <- trigger && cooldown_ok && (evening_merge || missed_window)
 
   reason <- if (!trigger) {
     "no daily source has published since the last merge"
   } else if (!cooldown_ok) {
     sprintf("last merge was %.1fh ago, under the %gh floor", since_h, cooldown_h)
+  } else if (missed_window && !evening_merge) {
+    sprintf("no merge in the %s %02d:00-24:00 UTC window, so not holding for today's",
+            format(as.POSIXct(window_start_s, origin = "1970-01-01", tz = "UTC"), "%Y-%m-%d"),
+            earliest_hour)
   } else if (!past_earliest) {
     sprintf("holding until %02d:00 UTC so the day's later runs are included",
             earliest_hour)
@@ -167,6 +186,7 @@ merge_readiness <- function(meta, last_merge_at, now_iso,
   list(should_merge = should, reason = reason, ready = ready,
        not_ready = not_ready, newest_source_at = newest_at,
        hours_since_merge = since_h, past_deadline = past_deadline,
+       missed_window = missed_window,
        unmerged = unmerged,
        daily_sources = as.character(rows$pipeline[is_daily]),
        once_daily_sources = as.character(rows$pipeline[is_once_daily]))

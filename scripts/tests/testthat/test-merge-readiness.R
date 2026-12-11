@@ -16,6 +16,10 @@ mk <- function(...) {
 }
 
 NOW <- "2026-08-05T19:00:00Z"   # evening: past the 18:00 hold, before the 22:00 deadline
+# Where a test's last merge is "yesterday", it sits in yesterday's 18:00-24:00
+# window, as a merge does when the evening's runs arrive. A last merge from
+# before that window means the whole evening passed without one, which is a
+# different case with its own rule (see "an evening with no merge in it").
 
 # The merge job's body, its `if:` condition, and its first step. Several rules
 # below are about which of the three a guarantee lives in, so reading the whole
@@ -37,7 +41,7 @@ test_that("the merge runs once every daily source has published today", {
   meta <- mk(list(name = "cran-downloads", at = "2026-08-05T11:09:00Z"),
              list(name = "vcs-signals",    at = "2026-08-05T10:54:00Z"),
              list(name = "data",           at = NOW))
-  res <- merge_readiness(meta, last_merge_at = "2026-08-04T10:44:00Z", now_iso = NOW)
+  res <- merge_readiness(meta, last_merge_at = "2026-08-04T20:44:00Z", now_iso = NOW)
   expect_true(res$should_merge)
   expect_true(res$ready)
   expect_equal(res$not_ready, character(0))
@@ -50,7 +54,7 @@ test_that("the merge waits when a daily source has not published today", {
   # while vcs-signals was still running and took yesterday's copy.
   meta <- mk(list(name = "cran-downloads", at = "2026-08-05T11:09:00Z"),
              list(name = "vcs-signals",    at = "2026-08-04T10:54:00Z"))
-  res <- merge_readiness(meta, last_merge_at = "2026-08-04T10:44:00Z", now_iso = NOW)
+  res <- merge_readiness(meta, last_merge_at = "2026-08-04T20:44:00Z", now_iso = NOW)
   expect_false(res$should_merge)
   expect_false(res$ready)
   expect_equal(res$not_ready, "vcs-signals")
@@ -62,7 +66,7 @@ test_that("waiting is bounded, and what was late is named rather than passed ove
   # merge publishes what it has, and says what it did not have.
   meta <- mk(list(name = "cran-downloads", at = "2026-08-05T11:09:00Z"),
              list(name = "vcs-signals",    at = "2026-08-04T10:54:00Z"))
-  late <- merge_readiness(meta, last_merge_at = "2026-08-04T10:44:00Z",
+  late <- merge_readiness(meta, last_merge_at = "2026-08-04T20:44:00Z",
                           now_iso = "2026-08-05T22:00:00Z")
   expect_true(late$should_merge)
   expect_false(late$ready)
@@ -76,7 +80,7 @@ test_that("a source that is not expected daily never holds the merge back", {
   meta <- mk(list(name = "cran-downloads", at = "2026-08-05T11:09:00Z"),
              list(name = "c2d4u-downloads", max_age = 45L * 24L,
                   at = "2026-07-03T05:45:00Z"))
-  res <- merge_readiness(meta, last_merge_at = "2026-08-04T10:44:00Z", now_iso = NOW)
+  res <- merge_readiness(meta, last_merge_at = "2026-08-04T20:44:00Z", now_iso = NOW)
   expect_true(res$should_merge)
   expect_false("c2d4u-downloads" %in% res$not_ready)
 })
@@ -86,7 +90,7 @@ test_that("a source whose timestamp cannot be read counts as not ready", {
   # ready is how a source silently drops out of the freshness decision.
   meta <- mk(list(name = "cran-downloads", at = "2026-08-05T11:09:00Z"),
              list(name = "vcs-signals",    at = "not a timestamp"))
-  res <- merge_readiness(meta, last_merge_at = "2026-08-04T10:44:00Z", now_iso = NOW)
+  res <- merge_readiness(meta, last_merge_at = "2026-08-04T20:44:00Z", now_iso = NOW)
   expect_false(res$should_merge)
   expect_equal(res$not_ready, "vcs-signals")
 })
@@ -163,6 +167,70 @@ test_that("the deadline stays reachable after the earliest hour", {
                           now_iso = "2026-08-05T22:30:00Z")
   expect_true(late$should_merge)
   expect_equal(late$not_ready, "vcs-signals")
+})
+
+test_that("an evening with no merge in it does not freeze the site", {
+  # The hold and the deadline are both hours of the day, so they act only when a
+  # run lands in that day's evening. In December 2026 GitHub ran this workflow
+  # one to three times a day, not hourly. On 2026-12-09 the only run after 18:00
+  # came at 20:21, with three sources still running, and none came after 22:00.
+  # On 2026-12-10 nothing ran after 09:17. Each new day reset the hold, so every
+  # later run waited for 18:00 again, and v2026-12-08 stayed the latest release
+  # for three days with every run green. A whole evening without a merge is
+  # itself the deadline: the next run merges, whatever the hour.
+  meta <- mk(list(name = "cran-downloads",        at = "2026-12-09T22:21:00Z"),
+             list(name = "vcs-signals",           at = "2026-12-09T23:35:00Z"),
+             list(name = "bioconductor-metadata", at = "2026-12-10T01:23:00Z"))
+  res <- merge_readiness(meta, last_merge_at = "2026-12-08T20:18:05Z",
+                         now_iso = "2026-12-10T09:17:02Z")
+  expect_true(res$should_merge)
+  expect_true(res$missed_window)
+  expect_match(res$reason, "2026-12-09 18:00-24:00 UTC window", fixed = TRUE)
+  # What has not published today is still named, not passed over.
+  expect_setequal(res$not_ready, c("cran-downloads", "vcs-signals"))
+})
+
+test_that("a slow evening still gets until the deadline", {
+  # The rule above is about a whole evening passing, not a late source within
+  # one. At 20:21 on 2026-12-09 the previous evening had its merge, so the three
+  # sources still running keep their time until 22:00, as before.
+  meta <- mk(list(name = "cran-code-metrics",     at = "2026-12-09T16:40:00Z"),
+             list(name = "cran-downloads",        at = "2026-12-08T19:31:00Z"),
+             list(name = "vcs-signals",           at = "2026-12-08T21:18:00Z"),
+             list(name = "bioconductor-metadata", at = "2026-12-08T22:10:00Z"))
+  res <- merge_readiness(meta, last_merge_at = "2026-12-08T20:18:05Z",
+                         now_iso = "2026-12-09T20:21:45Z")
+  expect_false(res$should_merge)
+  expect_false(res$missed_window)
+  expect_match(res$reason, "waiting on cran-downloads, vcs-signals, bioconductor-metadata")
+
+  # And the morning after a merged evening still holds for 18:00.
+  morning <- merge_readiness(meta, last_merge_at = "2026-12-08T22:05:00Z",
+                             now_iso = "2026-12-09T05:23:00Z")
+  expect_false(morning$should_merge)
+  expect_false(morning$missed_window)
+  expect_match(morning$reason, "holding until 18:00 UTC")
+})
+
+test_that("a catch-up merge in the morning does not stand in for that evening's", {
+  # The catch-up lands at whatever hour the next run comes. If that day's
+  # evening is missed as well, the run after it catches up again rather than
+  # leaving the site a further day behind.
+  meta <- mk(list(name = "vcs-signals", at = "2026-12-11T01:33:00Z"))
+  res <- merge_readiness(meta, last_merge_at = "2026-12-10T09:18:00Z",
+                         now_iso = "2026-12-11T03:08:22Z")
+  expect_true(res$should_merge)
+  expect_true(res$missed_window)
+})
+
+test_that("a missed evening with nothing new to publish still waits", {
+  # Catching up is for data we hold and have not published. With no daily
+  # source newer than the last merge there is nothing to rebuild or redeploy.
+  meta <- mk(list(name = "vcs-signals", at = "2026-12-08T19:00:00Z"))
+  res <- merge_readiness(meta, last_merge_at = "2026-12-08T20:18:05Z",
+                         now_iso = "2026-12-10T09:17:02Z")
+  expect_false(res$should_merge)
+  expect_match(res$reason, "no daily source has published since the last merge")
 })
 
 test_that("the floor is a loop guard, not a publishing delay", {
