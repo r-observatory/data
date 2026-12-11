@@ -4,8 +4,8 @@
 GitHub has been starting this organisation's scheduled workflows many hours
 late. In December 2026 cran-downloads, set for 07:00 UTC, started between 15:44
 and 23:51, later each day, and the merge, set hourly, ran one to three times a
-day. Run every five minutes by cron on the observe.rstats.dev origin, this
-starts each workflow in schedule.txt at its time, with workflow_dispatch.
+day. Run every five minutes on the observe.rstats.dev origin, this starts each
+workflow in schedule.txt at its time, with workflow_dispatch.
 
 The late scheduled run GitHub still sends then finds the on-time one and stands
 down in its guard job, so the work runs once. When this host is down there is
@@ -14,6 +14,7 @@ no on-time run, and the late scheduled run does the work as it always did.
 Standard library only, because the origin is a shared host.
 
     scheduler.py             start whatever is due
+    scheduler.py --chain     the same, first queuing the next run with at(1)
     scheduler.py --dry-run   say what is due, start nothing, record nothing
     scheduler.py --check     confirm every line still matches its workflow
 """
@@ -25,6 +26,8 @@ import fcntl
 import json
 import os
 import re
+import shlex
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -335,13 +338,58 @@ def save_state(path, state):
     os.replace(tmp, path)
 
 
-def main(argv=None):
+# --------------------------------------------------------------------------
+# Keeping the next run queued
+# --------------------------------------------------------------------------
+
+# The origin's cron daemon does not run this account's crontab. On 2026-12-11 a
+# line set for every minute never ran, with or without a MAILTO line, while an
+# at(1) job in the same account ran on time. So with --chain each run queues the
+# next with at, in its own queue.
+CHAIN_QUEUE = "s"
+CHAIN_MINUTES = 5
+
+
+def queue_next_run(directory, run=subprocess.run):
+    """Queues the next --chain run unless one already waits. Returns a problem,
+    or None.
+
+    When atq cannot say, the next run is queued anyway. A second chain merges
+    back into one, because the first of the two to run finds the other's job
+    waiting and queues none; a chain that is lost stays lost."""
+    job = " ".join(shlex.quote(a) for a in [
+        sys.executable, os.path.join(HERE, "scheduler.py"), "--chain", "--dir", directory]) + "\n"
+    with open(os.path.join(directory, ".chain.lock"), "w") as lock:
+        # Two runs at once must not both find nothing queued and queue one each.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        waiting = run(["atq", "-q", CHAIN_QUEUE], capture_output=True, text=True)
+        if waiting.returncode == 0 and waiting.stdout.strip():
+            return None
+        done = run(["at", "-q", CHAIN_QUEUE, "now", "+", str(CHAIN_MINUTES), "minutes"],
+                   input=job, capture_output=True, text=True)
+    if done.returncode != 0:
+        return f"at refused the next run: {done.stderr.strip()}"
+    return None
+
+
+def main(argv=None, spawn=subprocess.run):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--chain", action="store_true",
+                    help=f"first queue the next run with at, {CHAIN_MINUTES} minutes on")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--now", help="pretend it is this UTC time, e.g. 2026-12-11T18:30:00Z")
     ap.add_argument("--dir", default=HERE, help="where schedule.txt, token and state live")
     args = ap.parse_args(argv)
+
+    # Before anything that can fail, so a lapsed token or a bad schedule.txt
+    # does not end the chain: it carries on once they are put right.
+    if args.chain and not args.dry_run and not args.check:
+        problem = queue_next_run(args.dir, run=spawn)
+        if problem:
+            make_log(os.path.join(args.dir, "scheduler.log"))(
+                f"CHAIN {problem}; nothing will run this again until it is started by hand",
+                error=True)
 
     schedule = os.path.join(args.dir, "schedule.txt")
     with open(schedule) as f:
