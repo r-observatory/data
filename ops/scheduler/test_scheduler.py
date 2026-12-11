@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scheduler as s  # noqa: E402
@@ -241,6 +242,97 @@ class HostFilesTest(unittest.TestCase):
             self.assertEqual(s.load_state(p), {})
             s.save_state(p, {"a": "2026-12-11T07:00:00Z"})
             self.assertEqual(s.load_state(p), {"a": "2026-12-11T07:00:00Z"})
+
+
+class FakeAt:
+    """Stands in for subprocess.run on atq and at. `queued` is what atq lists."""
+
+    def __init__(self, queued="", atq_rc=0, at_rc=0):
+        self.queued, self.atq_rc, self.at_rc = queued, atq_rc, at_rc
+        self.calls = []
+
+    def __call__(self, cmd, input=None, capture_output=False, text=False):
+        self.calls.append((cmd, input))
+        if cmd[0] == "atq":
+            return Done(self.atq_rc, self.queued, "" if self.atq_rc == 0 else "Can't open /var/run/atd.pid")
+        if self.at_rc == 0:
+            return Done(0, "", "job 7 at Fri Dec 11 17:05:00 2026")
+        return Done(self.at_rc, "", "cannot connect to atd")
+
+    def submitted(self):
+        return [(cmd, input) for cmd, input in self.calls if cmd[0] == "at"]
+
+
+class Done:
+    def __init__(self, returncode, stdout, stderr):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+class ChainTest(unittest.TestCase):
+    def test_queues_the_next_run_when_none_waits(self):
+        with tempfile.TemporaryDirectory() as d:
+            fake = FakeAt()
+            self.assertIsNone(s.queue_next_run(d, run=fake))
+            self.assertIn((["atq", "-q", "s"], None), fake.calls)
+            [(cmd, job)] = fake.submitted()
+            self.assertEqual(cmd, ["at", "-q", "s", "now", "+", "5", "minutes"])
+            self.assertIn(os.path.join(s.HERE, "scheduler.py"), job)
+            self.assertIn("--chain", job)
+            self.assertIn(f"--dir {d}", job)
+
+    def test_adds_none_when_one_already_waits(self):
+        with tempfile.TemporaryDirectory() as d:
+            fake = FakeAt(queued="31\tFri Dec 11 17:05:00 2026 s dh_np3xyg\n")
+            self.assertIsNone(s.queue_next_run(d, run=fake))
+            self.assertEqual(fake.submitted(), [])
+
+    def test_queues_anyway_when_atq_cannot_say(self):
+        # A second chain merges back into one: the first of the two to run
+        # finds the other's job waiting and queues none. A lost chain stays lost.
+        with tempfile.TemporaryDirectory() as d:
+            fake = FakeAt(atq_rc=1)
+            self.assertIsNone(s.queue_next_run(d, run=fake))
+            self.assertEqual(len(fake.submitted()), 1)
+
+    def test_a_refused_job_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            problem = s.queue_next_run(d, run=FakeAt(at_rc=1))
+            self.assertIn("cannot connect to atd", problem)
+
+    def test_the_next_run_is_queued_before_the_token_is_read(self):
+        # A lapsed or missing token must not end the chain: once a new token is
+        # in place, the next run picks up without anyone restarting it.
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "schedule.txt"), "w") as f:
+                f.write("0 7 * * *  cran-downloads  update.yml\n")
+            fake = FakeAt()
+            with self.assertRaises(SystemExit):
+                s.main(["--chain", "--dir", d], spawn=fake)
+            self.assertEqual(len(fake.submitted()), 1)
+
+    def test_a_chained_run_still_makes_its_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "schedule.txt"), "w") as f:
+                f.write("0 7 * * *  cran-downloads  update.yml\n")
+            token = os.path.join(d, "token")
+            with open(token, "w") as f:
+                f.write("github_pat_x\n")
+            os.chmod(token, 0o600)
+            gh = FakeGitHub()
+            with mock.patch.object(s, "GitHub", lambda _token: gh):
+                rc = s.main(["--chain", "--dir", d, "--now", "2026-12-11T07:05:00Z"], spawn=FakeAt())
+            self.assertEqual(rc, 0)
+            self.assertEqual(gh.dispatched, [("cran-downloads", "update.yml", {})])
+
+    def test_without_chain_or_on_a_dry_run_nothing_is_queued(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "schedule.txt"), "w") as f:
+                f.write("0 7 * * *  cran-downloads  update.yml\n")
+            fake = FakeAt()
+            for argv in (["--dir", d], ["--chain", "--dry-run", "--dir", d]):
+                with self.assertRaises(SystemExit):
+                    s.main(argv, spawn=fake)
+            self.assertEqual(fake.calls, [])
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ evenings, v2026-12-08 stayed the latest release for three days while every run
 was green. Moving the crons does not help: r-mailing-lists, whose crons sit on
 odd minutes, was just as late.
 
-`scheduler.py` runs every five minutes from cron on the observe.rstats.dev origin.
-It starts each workflow in `schedule.txt` at its time, with `workflow_dispatch`.
+`scheduler.py` runs every five minutes on the observe.rstats.dev origin. It
+starts each workflow in `schedule.txt` at its time, with `workflow_dispatch`.
 
 ## How it fits with GitHub's own schedule
 
@@ -53,11 +53,38 @@ Everything is in `~/observatory-scheduler/` on `observe-prod`:
 | `scheduler.py`, `schedule.txt` | Copied from this folder. |
 | `token` | Mode 600. Refused if anyone else can read it. |
 | `state.json` | The last slot each line has dealt with. |
-| `scheduler.log` | One line per decision, trimmed at 512 KiB. Failures also go to stderr, so cron reports them. |
+| `scheduler.log` | One line per decision, trimmed at 512 KiB. Failures also go to stderr, which `at` mails to the account. |
 
-The crontab line is `*/5 * * * * /usr/bin/python3 $HOME/observatory-scheduler/scheduler.py`.
-The host's clock is US Pacific, but the script works in UTC itself and cron only
-sets the pace, so a daylight-saving change does nothing.
+The host's clock is US Pacific, but the script works in UTC itself and the host
+only sets the pace, so a daylight-saving change does nothing.
+
+### How it keeps running: `at`, not cron
+
+The host's cron daemon does not run this account's crontab. On 2026-12-11 a line
+set for every minute never ran, with or without a `MAILTO` line, while an `at`
+job in the same account ran on time. Why is not visible without root.
+
+So each run, started with `--chain`, first queues the next one with `at`, five
+minutes on, in `at` queue `s`:
+
+- It queues one only when none is waiting. If two chains ever form, the first of
+  the two to run finds the other's job waiting and queues none, so they merge.
+- It queues before reading the token or the schedule, so a lapsed token does not
+  end the chain. Once a new token is in place, the next run picks it up.
+- If `at` refuses, the log says `CHAIN ... nothing will run this again until it
+  is started by hand`.
+
+To start the chain, or restart it after the host is rebuilt or the account is
+moved to another server:
+
+```sh
+ssh observe-prod 'python3 ~/observatory-scheduler/scheduler.py --chain'
+```
+
+The crontab still holds
+`*/5 * * * * /usr/bin/python3 $HOME/observatory-scheduler/scheduler.py --chain`.
+It does nothing today. If the daemon ever runs it, it restarts a lost chain, and
+the lock and `state.json` keep the two from starting anything twice.
 
 To install or update, from a checkout of this repository:
 
@@ -93,7 +120,10 @@ send it the same way.
 
 ```sh
 ssh observe-prod 'tail -30 ~/observatory-scheduler/scheduler.log'
+ssh observe-prod 'atq -q s'    # the next run, waiting: always exactly one
 ```
+
+To stop it: `ssh observe-prod 'atrm $(atq -q s | cut -f1)'`.
 
 A late scheduled run that stood down says so in its guard job's log:
 "A run started off GitHub since ... has done or is doing this work".
