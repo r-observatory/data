@@ -7,6 +7,12 @@ on:
   # merge beat it four days in five and published a database missing that day's
   # vcs-signals, cran-downloads, bioconductor-metadata and cran-coverage. Most
   # of these runs cost one short job and stop.
+  #
+  # GitHub does not deliver this hourly cron: in December 2026 it started the
+  # workflow one to three times a day, and an evening it skipped was a day
+  # without a release. So the observe.rstats.dev origin also starts it at half
+  # past each hour from 18:00 to midnight UTC (ops/scheduler), with readiness
+  # enforced. A run that finds nothing to do costs the same short job.
   schedule:
     - cron: "0 * * * *"
   workflow_dispatch:
@@ -110,7 +116,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # A hand dispatch is someone deciding to merge now, so readiness is
-          # reported but not enforced. The schedule always enforces it.
+          # reported but not enforced. The schedule always enforces it, and so
+          # does the off-GitHub scheduler (ops/scheduler), which dispatches with
+          # ignore_readiness=false.
           READINESS_FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.ignore_readiness }}
         run: Rscript scripts/check-readiness.R
 

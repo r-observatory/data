@@ -26,3 +26,6 @@ jobs:
 
       - name: Run tests
         run: Rscript scripts/tests/testthat.R
+
+      - name: Test the off-GitHub scheduler
+        run: python3 -m unittest discover -s ops/scheduler -v

@@ -1,0 +1,43 @@
+# When scheduler.py starts each workflow, in UTC. One line each:
+#
+#   minute hour day-of-month month day-of-week  repository  workflow  [input=value ...] [catch-up] [own-times]
+#
+# The cron is the one the workflow declares, and its guard job lists the same
+# cron in TAKEN_OVER, so the late scheduled run and this on-time one are the
+# same slot. Change all three together; `scheduler.py --check` compares this
+# file with the workflows on main.
+#
+# own-times: the times are this file's own, not the workflow's cron.
+#
+# catch-up: start it only if the workflow has not already succeeded today (UTC),
+# as the workflow's own guard does for GitHub's catch-up cron.
+#
+# Only the daily and faster schedules are here. The weekly and monthly ones stay
+# with GitHub, where starting hours late does not matter.
+
+0 * * * *         cran-queue              update.yml
+0 */6 * * *       cran-feed               update.yml
+0 */6 * * *       cran-coverage           update.yml
+0 4,10,16 * * *   cran-code-metrics       update.yml  scheduled=true
+0 4 * * *         bioc-code-metrics       update.yml  scheduled=true
+0 4 * * *         autoobs-downloads       update.yml
+0 5 * * *         conda-forge-downloads   update.yml
+0 5 * * *         cran-archive            update.yml
+15 5 * * *        bioconda-downloads      update.yml
+30 5 * * *        copr-downloads          update.yml
+30 5 * * *        cran-subjects           update.yml
+0 6 * * *         bioconductor-downloads  update.yml
+0 6 * * *         bioconductor-metadata   update.yml
+0 6 * * *         cran-metadata           update.yml
+0 6 * * *         cran-task-views         update.yml
+0 6 * * *         osv-advisories          update.yml
+0 6 * * *         r2u-downloads           update.yml
+30 6 * * *        vcs-signals             update.yml
+0 7 * * *         cran-downloads          update.yml
+0 11 * * *        bioconductor-metadata   update.yml  catch-up
+30 11 * * *       vcs-signals             update.yml  catch-up
+
+# The merge decides for itself whether to publish (scripts/merge_readiness.R),
+# so it is started every hour of its 18:00 to midnight window with readiness
+# enforced, as GitHub's hourly cron would if it arrived.
+30 18-23 * * *    data                    merge.yml   ignore_readiness=false  own-times
