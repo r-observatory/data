@@ -99,6 +99,7 @@ dbGetQuery(con, "
 | `conda-forge-downloads-summary.db` | [r-observatory/conda-forge-downloads](https://github.com/r-observatory/conda-forge-downloads) | Daily at 05:00 UTC | Per-package download counts for R packages on conda-forge |
 | `bioconda-downloads-summary.db` | [r-observatory/bioconda-downloads](https://github.com/r-observatory/bioconda-downloads) | Daily at 05:15 UTC | Per-package download counts for R packages on bioconda |
 | `queue.db` | [r-observatory/cran-queue](https://github.com/r-observatory/cran-queue) | Every 2 hours | CRAN incoming queue snapshots |
+| `r-base.db` | [r-observatory/r-base](https://github.com/r-observatory/r-base) | Daily at 06:00 UTC | R's releases, the packages that ship with R, R Core, commits to R's sources, and the code of R's own packages |
 
 ## Combined Schema
 
@@ -149,6 +150,30 @@ dbGetQuery(con, "
 - **queue_stats** — Monthly queue statistics by folder (month, folder, median_hours, p80_hours, p95_hours, total_packages)
 - **queue_archive_episodes**: Tarballs seen in CRAN's `incoming/archive/` folder, read once a day (package, version, mtime on CRAN's Europe/Vienna clock, size_kb, first_seen and last_seen in UTC). A `first_seen` equal to the earliest read is censored. Not in `observatory.db` until cran-queue publishes it.
 - **queue_archive_reads**: Each daily read of that folder and how many tarballs it listed, so a file that left the folder can be told from a day that was not read. Not in `observatory.db` until cran-queue publishes it.
+
+### From `r-base.db` (r-base)
+
+R's own releases and the packages that ship with them. The tables key on `package` and `r_version`; in the code tables `version` is the R version the package was read at. Two tables, `rbase_read_state` and `rbase_attached`, are the pipeline's state and stay in `r-base.db`, as do the dataset row sketches (`rbase_dataset_sketches`).
+
+- **rbase_releases**: One row per R release (r_version, released, seq, tarball).
+- **rbase_packages**: One row per package that ships with R, as of its newest release (name, title, description, license, first_r_version, first_released, attached, current_r_version). `attached = 1` marks a package R attaches at start-up.
+- **rbase_package_releases**: One row per package per R release, from that release's DESCRIPTION (package, r_version, title, description, license, depends, imports, suggests, enhances, needs_compilation, author, maintainer).
+- **rbase_recommended**: Which recommended packages a release ships, with their versions and bundle (r_version, package, version, bundle).
+- **rbase_core_members**: R Core members, past and present (name, given, family, status, left).
+- **rbase_authors**: The authors the packages' DESCRIPTION files credit, one row per person per package (package, given, family, role, comment).
+- **rbase_accounts**: The account name used in R's commit log, and the person it belongs to (account, name).
+- **rbase_commits**: One row per commit to R's sources (revision, sha, committed_at, account, subject).
+- **rbase_commit_packages**: The packages a commit touched (revision, package).
+- **rbase_code_summary**: One row per package per R release with its code metrics (package, version, and one column per metric).
+- **rbase_api_history**: One row per package per R release listing the exports added and removed since the release before (package, version, exports_added, exports_removed, n_exports).
+- **rbase_functions**: One row per function a package defines in a release (package, version, lang, name, exported, file, line, loc, n_params, cyclocomp).
+- **rbase_call_edges**: One row per call or import edge in a package's call graph (package, version, graph, from, to).
+- **rbase_code_churn**: Lines added and deleted per file between a package's releases (package, version, file, added, deleted).
+- **rbase_description_fields**: The fields of a package's DESCRIPTION at its latest analysed release (package, version, field, value, value_truncated).
+- **rbase_release_notes**: A package's release notes at its latest analysed release (package, version, package_version, news_file, release_notes_source, release_notes, release_notes_truncated).
+- **rbase_datasets**: One row per dataset a package ships (package, name, file, internal, current_version, current_content_id).
+- **rbase_dataset_versions**: One row per dataset per release, linking it to its content (package, name, version, content_id, format, compression, confidence, is_current). `content_id` is NULL when the dataset could not be read.
+- **rbase_dataset_contents**: One row per distinct dataset content, with its fingerprints and shape (content_id, profile_fp, content_fp, schema_fp, fp_algo_version, nrow, ncol, n_missing_total, columns).
 
 ### Generated at merge time
 

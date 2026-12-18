@@ -71,6 +71,9 @@ pipeline_config <- function() {
     list(name = "cran-archive",   repo = "r-observatory/cran-archive",
          schedule = "daily 05:00 UTC", max_age_h = 30L,   rolling = TRUE,  manifest = TRUE,
          db_filename = "cran-archive.db"),
+    list(name = "r-base",         repo = "r-observatory/r-base",
+         schedule = "daily 06:00 UTC", max_age_h = 30L,   rolling = TRUE,  manifest = TRUE,
+         db_filename = "r-base.db"),
     # cran-coverage runs a budget-bounded, resumable crawl on an every-6h cron
     # (mirrors the every-6h cran-feed sibling for schedule/max_age_h).
     list(name = "cran-coverage",  repo = "r-observatory/cran-coverage",
