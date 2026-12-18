@@ -153,27 +153,27 @@ dbGetQuery(con, "
 
 ### From `r-base.db` (r-base)
 
-R's own releases and the packages that ship with them. The tables key on `package` and `r_version`; in the code tables `version` is the R version the package was read at. Two tables, `rbase_read_state` and `rbase_attached`, are the pipeline's state and stay in `r-base.db`, as do the dataset row sketches (`rbase_dataset_sketches`).
+R's own releases and the packages that ship with them. Each bullet gives the table's key, then its other columns. In the code and dataset tables, `version` is the R version the package was read at. `rbase_read_state` and `rbase_attached` are the pipeline's state and stay in `r-base.db`, as do the dataset row sketches (`rbase_dataset_sketches`).
 
-- **rbase_releases**: One row per R release (r_version, released, seq, tarball).
-- **rbase_packages**: One row per package that ships with R, as of its newest release (name, title, description, license, first_r_version, first_released, attached, current_r_version). `attached = 1` marks a package R attaches at start-up.
-- **rbase_package_releases**: One row per package per R release, from that release's DESCRIPTION (package, r_version, title, description, license, depends, imports, suggests, enhances, needs_compilation, author, maintainer).
-- **rbase_recommended**: Which recommended packages a release ships, with their versions and bundle (r_version, package, version, bundle).
-- **rbase_core_members**: R Core members, past and present (name, given, family, status, left).
-- **rbase_authors**: The authors the packages' DESCRIPTION files credit, one row per person per package (package, given, family, role, comment).
-- **rbase_accounts**: The account name used in R's commit log, and the person it belongs to (account, name).
-- **rbase_commits**: One row per commit to R's sources (revision, sha, committed_at, account, subject).
-- **rbase_commit_packages**: The packages a commit touched (revision, package).
-- **rbase_code_summary**: One row per package per R release with its code metrics (package, version, and one column per metric).
-- **rbase_api_history**: One row per package per R release listing the exports added and removed since the release before (package, version, exports_added, exports_removed, n_exports).
-- **rbase_functions**: One row per function a package defines in a release (package, version, lang, name, exported, file, line, loc, n_params, cyclocomp).
-- **rbase_call_edges**: One row per call or import edge in a package's call graph (package, version, graph, from, to).
-- **rbase_code_churn**: Lines added and deleted per file between a package's releases (package, version, file, added, deleted).
-- **rbase_description_fields**: The fields of a package's DESCRIPTION at its latest analysed release (package, version, field, value, value_truncated).
-- **rbase_release_notes**: A package's release notes at its latest analysed release (package, version, package_version, news_file, release_notes_source, release_notes, release_notes_truncated).
-- **rbase_datasets**: One row per dataset a package ships (package, name, file, internal, current_version, current_content_id).
-- **rbase_dataset_versions**: One row per dataset per release, linking it to its content (package, name, version, content_id, format, compression, confidence, is_current). `content_id` is NULL when the dataset could not be read.
-- **rbase_dataset_contents**: One row per distinct dataset content, with its fingerprints and shape (content_id, profile_fp, content_fp, schema_fp, fp_algo_version, nrow, ncol, n_missing_total, columns).
+- **rbase_releases**: One row per R release. Key `r_version`; also released, seq, tarball.
+- **rbase_packages**: One row per package that ships with R, as of its newest release. Key `name`; also title, description, license, first_r_version, first_released, attached, current_r_version. `attached = 1` marks a package R attaches at start-up.
+- **rbase_package_releases**: One row per package per R release, from that release's DESCRIPTION. Key `package`, `r_version`; also title, description, license, depends, imports, suggests, enhances, needs_compilation, author, maintainer.
+- **rbase_recommended**: Which recommended packages a release ships. Key `r_version`, `package`; also version, bundle.
+- **rbase_core_members**: R Core members, past and present. No key; one row per member. Columns name, given, family, status, left.
+- **rbase_authors**: The authors the packages' DESCRIPTION files credit. No key; one row per person per package. Columns package, given, family, role, comment.
+- **rbase_accounts**: The account name used in R's commit log, and the person it belongs to. Key `account`; also name.
+- **rbase_commits**: One row per commit to R's sources. Key `revision`; also sha, committed_at, account, subject.
+- **rbase_commit_packages**: The packages a commit touched. Key `revision`, `package`.
+- **rbase_code_summary**: One row per package per R release with its code metrics. Key `package`, `version`; the rest is one column per metric.
+- **rbase_api_history**: One row per package per R release. No key; indexed on `package`, `version`. Columns package, version, n_exports (the count of names the NAMESPACE exports, NULL when the package has no NAMESPACE), exports_added and exports_removed. The last two are NULL for R: they are filled only where a package has an earlier version to compare with.
+- **rbase_functions**: One row per function a package defines in a release. No key; indexed on `package`, `version`. Columns package, version, lang, name, exported, file, line, loc, n_params, cyclocomp.
+- **rbase_call_edges**: One row per call or import edge in a package's call graph. No key; indexed on `package`, `version`. Columns package, version, graph, from, to.
+- **rbase_code_churn**: Lines added and deleted per file (package, version, file, added, deleted). Always empty for R: a release tarball carries no history to measure churn from. It is merged so the readers shared with the other code sources find the table.
+- **rbase_description_fields**: The DESCRIPTION fields of a package at its latest analysed release. Key `package`, `field`; also version, value, value_truncated.
+- **rbase_release_notes**: Release notes at a package's latest analysed release (columns package, version, package_version, news_file, release_notes_source, release_notes, release_notes_truncated). Empty by design: R has no release notes in the sense the analyzer reads. It is merged so the shared readers find the table.
+- **rbase_datasets**: One row per dataset a package ships. Key `package`, `name`; also file, internal, current_version, current_content_id.
+- **rbase_dataset_versions**: One row per dataset per release, linking it to its content. Key `package`, `name`, `version`; also content_id, format, compression, confidence, is_current. `content_id` is NULL when the dataset could not be read.
+- **rbase_dataset_contents**: One row per distinct dataset content, with its fingerprints and shape. Key `content_id`; also profile_fp, content_fp, schema_fp, fp_algo_version, nrow, ncol, n_missing_total, columns.
 
 ### Generated at merge time
 
