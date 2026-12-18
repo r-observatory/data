@@ -32,6 +32,7 @@
 0 6 * * *         cran-task-views         update.yml
 0 6 * * *         osv-advisories          update.yml
 0 6 * * *         r2u-downloads           update.yml
+0 6 * * *         r-base                  update.yml
 30 6 * * *        vcs-signals             update.yml
 0 7 * * *         cran-downloads          update.yml
 0 11 * * *        bioconductor-metadata   update.yml  catch-up
