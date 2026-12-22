@@ -23,6 +23,43 @@ test_that("cran-coverage.db is registered in both merger lists", {
   )
 })
 
+test_that("r-base.db brings its tables, which no other source has", {
+  t <- tables_to_merge_from("r-base.db", source_tables)
+  expect_true(all(c("rbase_packages", "rbase_commits", "rbase_functions") %in% t))
+  expect_false("rbase_read_state" %in% t)
+  others <- unlist(source_tables[setdiff(names(source_tables), "r-base.db")])
+  expect_length(intersect(t, others), 0L)
+  expect_true("r-base.db" %in% source_dbs)
+})
+
+test_that("r-base.db merges exactly the 19 tables, and keeps pipeline state out", {
+  t <- tables_to_merge_from("r-base.db", source_tables)
+  expect_length(t, 19L)
+  expect_false(anyDuplicated(t) > 0L)
+  expect_true(all(startsWith(t, "rbase_")))
+  # Pipeline state, and the row sketches every source keeps out.
+  expect_false(any(c("rbase_read_state", "rbase_attached", "rbase_offered", "rbase_dataset_sketches") %in% t))
+})
+
+test_that("the merge workflow downloads r-base from its current release", {
+  yml <- readLines(file.path(getwd(), "..", "..", "..", ".github", "workflows", "merge.yml"))
+  expect_true(any(grepl("repo_db_map[r-base]=r-base.db", yml, fixed = TRUE)))
+  loop <- grep("^\\s*for repo in ", yml, value = TRUE)
+  expect_true(any(grepl(" r-base ", loop, fixed = TRUE)))
+  rolling <- grep("|cran-task-views)", yml, value = TRUE, fixed = TRUE)
+  expect_true(any(grepl("|r-base|", rolling, fixed = TRUE)))
+})
+
+test_that("r-base is tracked on the freshness page and the scheduler runs it", {
+  cfg <- Filter(function(c) c$name == "r-base", pipeline_config())
+  expect_length(cfg, 1L)
+  expect_equal(cfg[[1]]$repo, "r-observatory/r-base")
+  expect_equal(cfg[[1]]$db_filename, "r-base.db")
+  expect_true(isTRUE(cfg[[1]]$rolling) && isTRUE(cfg[[1]]$manifest))
+  sched <- readLines(file.path(getwd(), "..", "..", "..", "ops", "scheduler", "schedule.txt"))
+  expect_true(any(grepl("^0 6 \\* \\* \\*\\s+r-base\\s+update\\.yml", sched)))
+})
+
 test_that("code-metrics DBs expose summary, api_history and detail tables", {
   expect_equal(
     tables_to_merge_from("cran-code-metrics.db", source_tables),

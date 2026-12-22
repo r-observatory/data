@@ -60,6 +60,7 @@ source_dbs <- c(
   "cran-data-metrics.db",
   "bioc-code-metrics.db",
   "bioc-data-metrics.db",
+  "r-base.db",
   "cran-coverage.db",
   "vcs-signals-summary.db",
   # Kept ahead of cran-task-views, which has always merged last.
@@ -112,6 +113,16 @@ source_tables <- list(
   "cran-data-metrics.db"         = c("cran_datasets", "cran_dataset_versions", "cran_dataset_contents"),
   "bioc-code-metrics.db"         = c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions"),
   "bioc-data-metrics.db"         = c("bioc_datasets", "bioc_dataset_versions", "bioc_dataset_contents"),
+  # R itself: its releases, the packages that ship with it, R Core, commits to its
+  # sources, and the code and datasets of its own packages. The pipeline's state
+  # (rbase_read_state, rbase_attached, rbase_offered) stays out, and so do the
+  # dataset row sketches (rbase_dataset_sketches), as for every other source.
+  "r-base.db"                    = c("rbase_releases", "rbase_packages", "rbase_package_releases", "rbase_recommended",
+                                     "rbase_core_members", "rbase_authors", "rbase_accounts",
+                                     "rbase_commits", "rbase_commit_packages",
+                                     "rbase_code_summary", "rbase_api_history", "rbase_functions", "rbase_call_edges",
+                                     "rbase_code_churn", "rbase_description_fields", "rbase_release_notes",
+                                     "rbase_datasets", "rbase_dataset_versions", "rbase_dataset_contents"),
   "cran-coverage.db"             = c("coverage_summary", "coverage_file", "coverage_function"),
   # vcs_ai_models is one row per repo per tool per model; vcs_ai_rule_inventory
   # states each tier's breadth so a page reads the denominator instead of
