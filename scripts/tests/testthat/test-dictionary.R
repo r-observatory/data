@@ -166,7 +166,7 @@ test_that("names match without regard to case", {
   expect_equal(gaps, data.frame(table_name = "packages", column_name = "title"))
 })
 
-test_that("gaps lists the columns without a description, and never fails the run", {
+test_that("gaps lists the columns without a description", {
   dir <- withr::local_tempdir()
   make_source(dir, "a.db", feed_sql, entry("packages", "name", "Package name."))
   make_source(dir, "b.db", meta_sql)
@@ -252,13 +252,260 @@ test_that("dictionary.csv describes every column of the tables the merge makes",
   expect_false(any(grepl("@", unlist(own), fixed = TRUE)))
 })
 
-test_that("merge.R builds the dictionary after the merge and the release carries the csv", {
+test_that("merge.R builds the dictionary after the merge and its own tables", {
   merge <- readLines(file.path(getwd(), "..", "..", "merge.R"))
   expect_gt(grep("merge_dictionaries(", merge, fixed = TRUE)[1],
             grep("merge_sources(", merge, fixed = TRUE)[1])
   # After the tables the merge makes, so its own descriptions find them.
   expect_gt(grep("merge_dictionaries(", merge, fixed = TRUE)[1],
             grep("CREATE TABLE r_versions", merge, fixed = TRUE)[1])
+  expect_true("data-dictionary.csv" %in% readLines(repo_file(".gitignore")))
+})
+
+# ---------------------------------------------------------------------------
+# merge.R as the workflow runs it
+# ---------------------------------------------------------------------------
+
+# Runs a copy of merge.R on the sources in `dir`/sources, with `override`
+# appended to its helpers. The network is pointed at a closed port, so the COPR
+# and R version tables are not built.
+run_merge_script <- function(dir, override = character()) {
+  scripts <- file.path(dir, "scripts")
+  dir.create(scripts)
+  file.copy(file.path(getwd(), "..", "..", c("merge.R", "merge_helpers.R")), scripts)
+  file.copy(repo_file("dictionary.csv"), dir)
+  cat(override, file = file.path(scripts, "merge_helpers.R"), sep = "\n", append = TRUE)
+  withr::local_dir(dir)
+  withr::local_envvar(https_proxy = "http://127.0.0.1:9", HTTPS_PROXY = "http://127.0.0.1:9",
+                      no_proxy = "", NO_PROXY = "")
+  out <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+    c("scripts/merge.R", "sources", "observatory.db"), stdout = TRUE, stderr = TRUE))
+  list(status = attr(out, "status") %||% 0L, out = paste(out, collapse = "\n"),
+       notes = if (file.exists("release_notes.md")) readLines("release_notes.md"),
+       csv = file.exists("data-dictionary.csv"))
+}
+
+stage_sources <- function(env = parent.frame()) {
+  dir <- withr::local_tempdir(.local_envir = env)
+  dir.create(file.path(dir, "sources"))
+  # The columns merge.R's search index reads.
+  make_source(file.path(dir, "sources"), "feed.db",
+              "CREATE TABLE packages (name TEXT PRIMARY KEY, title TEXT, description TEXT,
+                 maintainer TEXT)",
+              entry("packages", "name", "Package name."))
+  # Left by an earlier run.
+  writeLines("stale", file.path(dir, "data-dictionary.csv"))
+  dir
+}
+
+test_that("merge.R writes the csv and counts the gaps in the notes", {
+  r <- run_merge_script(stage_sources())
+  expect_equal(r$status, 0L, info = r$out)
+  expect_true("## Columns without a description" %in% r$notes, info = r$out)
+  expect_true("- **feed.db**: 3" %in% r$notes)
+  expect_true(r$csv)
+})
+
+test_that("merge.R finishes when the dictionary step fails, and says so in the notes", {
+  r <- run_merge_script(stage_sources(), override =
+    'merge_dictionaries <- function(...) stop("boom \\xe9\\nsecond line")')
+  expect_equal(r$status, 0L, info = r$out)
+  expect_true("- The data dictionary failed: boom <e9> second line" %in% r$notes,
+              info = r$out)
+  expect_true("## Combined Tables" %in% r$notes)
+  expect_false(r$csv)
+})
+
+# ---------------------------------------------------------------------------
+# The release step of merge.yml, against a stand-in gh
+# ---------------------------------------------------------------------------
+
+release_script <- function() {
   yml <- readLines(repo_file(".github", "workflows", "merge.yml"))
-  expect_true(any(grepl("data-dictionary.csv", yml, fixed = TRUE)))
+  at <- grep("- name: Create release", yml, fixed = TRUE)
+  stopifnot(length(at) == 1L)
+  run <- at + grep("^\\s*run: \\|", yml[-seq_len(at)])[1]
+  nxt <- run + grep("^      - name:", yml[-seq_len(run)])[1]
+  sub("^          ", "", yml[(run + 1L):(nxt - 1L)])
+}
+
+# `upload` is what the stand-in does with the CSV's upload: "ok", "fail", or
+# "hang", where the stand-in timeout gives up as the real one would.
+run_release <- function(csv, upload = "ok") {
+  dir <- withr::local_tempdir()
+  bin <- file.path(dir, "bin"); dir.create(bin)
+  writeLines(c("#!/bin/sh", 'echo "$*" >> calls',
+               if (upload == "fail") '[ "$2" = upload ] && { echo "HTTP 502" >&2; exit 1; }',
+               "exit 0"), file.path(bin, "gh"))
+  writeLines(c("#!/bin/sh", "exit 0"), file.path(bin, "git"))
+  writeLines(c("#!/bin/sh",
+               if (upload == "hang") "exit 124" else c("shift", 'exec "$@"')),
+             file.path(bin, "timeout"))
+  Sys.chmod(list.files(bin, full.names = TRUE), "755")
+  file.create(file.path(dir, c("observatory.db.zst", "release_notes.md")))
+  if (csv) file.create(file.path(dir, "data-dictionary.csv"))
+  writeLines(release_script(), file.path(dir, "step.sh"))
+  withr::local_dir(dir)
+  withr::local_envvar(PATH = paste(bin, Sys.getenv("PATH"), sep = ":"))
+  out <- suppressWarnings(system2("bash", c("-e", "step.sh"), stdout = TRUE, stderr = TRUE))
+  calls <- readLines("calls")
+  list(status = attr(out, "status") %||% 0L, out = out, calls = calls,
+       create = grep("^release create ", calls, value = TRUE),
+       upload = grep("^release upload ", calls, value = TRUE),
+       warnings = grep("::warning::", out, fixed = TRUE, value = TRUE),
+       published = file.exists("release-published"))
+}
+
+test_that("the release is created with the database alone, and the csv follows", {
+  r <- run_release(csv = TRUE)
+  expect_equal(r$status, 0L, info = paste(r$out, collapse = "\n"))
+  expect_match(r$create, "^release create v[0-9-]+ observatory\\.db\\.zst --title ")
+  expect_false(grepl("data-dictionary", r$create))
+  expect_match(r$upload, "^release upload v[0-9-]+ data-dictionary\\.csv$")
+  expect_length(r$warnings, 0L)
+  expect_true(r$published)
+})
+
+test_that("a release without a dictionary uploads nothing more", {
+  r <- run_release(csv = FALSE)
+  expect_equal(r$status, 0L, info = paste(r$out, collapse = "\n"))
+  expect_match(r$create, " observatory\\.db\\.zst --title ")
+  expect_length(r$upload, 0L)
+  expect_true(r$published)
+})
+
+test_that("a csv that does not upload is one warning and no more", {
+  for (upload in c("fail", "hang")) {
+    r <- run_release(csv = TRUE, upload = upload)
+    expect_equal(r$status, 0L, info = upload)
+    expect_length(r$warnings, 1L)
+    expect_match(r$create, " observatory\\.db\\.zst --title ")
+    expect_true(r$published, info = upload)
+  }
+})
+
+# ---------------------------------------------------------------------------
+# Dictionaries that are not as they should be
+# ---------------------------------------------------------------------------
+
+# A data_dictionary with no key and no column types, its rows as SQL values.
+loose_dictionary <- function(...) {
+  c("CREATE TABLE data_dictionary (table_name, column_name, description, unit,
+       null_means, source)",
+    paste("INSERT INTO data_dictionary VALUES", c(...)))
+}
+
+test_that("a row given twice is published once", {
+  dir <- withr::local_tempdir()
+  make_source(dir, "a.db", c(feed_sql, loose_dictionary(
+    "('packages', 'name', 'Package name.', NULL, NULL, NULL)",
+    "('packages', 'name', 'Package name.', NULL, NULL, NULL)",
+    "('Packages', 'NAME', 'Said again.', NULL, NULL, NULL)")))
+  m <- run_merge(dir, "a.db")
+  expect_equal(published(m$con)$description, "Package name.")
+  expect_length(attr(m$dict, "unreadable"), 0L)
+})
+
+test_that("values that are not text are published as SQLite writes them", {
+  dir <- withr::local_tempdir()
+  make_source(dir, "a.db", c(feed_sql, loose_dictionary(
+    "('packages', 'name', 'Package name.', 100000, NULL, NULL)",
+    "('packages', 'title', 'Title.', 'lines', NULL, x'4352414e')")))
+  got <- published(run_merge(dir, "a.db")$con)
+  expect_equal(got$unit, c("100000", "lines"))
+  expect_equal(got$source, c(NA, "CRAN"))
+})
+
+test_that("a bad dictionary.csv costs the merge's rows, not the sources'", {
+  dir <- withr::local_tempdir()
+  make_source(dir, "a.db", feed_sql, entry("packages", "name", "Package name."))
+  writeLines(c("col,text", "a,b"), file.path(dir, "bad.csv"))
+  m <- run_merge(dir, "a.db", own = file.path(dir, "bad.csv"))
+  expect_equal(published(m$con)$description, "Package name.")
+  expect_equal(names(attr(m$dict, "unreadable")), "bad.csv")
+})
+
+test_that("a source describing a table the merge also describes loses nothing", {
+  dir <- withr::local_tempdir()
+  make_source(dir, "a.db", "CREATE TABLE r_versions (version TEXT, released DATE)",
+              entry("R_versions", "Version", "The source's text."))
+  m <- run_merge(dir, "a.db", own = repo_file("dictionary.csv"))
+  got <- published(m$con)
+  got <- got[got$table_name == "r_versions", ]
+  expect_equal(got$column_name, c("", "released", "version"))
+  expect_equal(got$description[3], "The source's text.")
+  expect_length(attr(m$dict, "unreadable"), 0L)
+})
+
+test_that("an error carrying a bad byte costs that source alone", {
+  dir <- withr::local_tempdir()
+  make_source(dir, "a.db", feed_sql)
+  make_source(dir, "b.db", meta_sql, entry("authors", "id", "Row number."))
+  helpers <- environment(merge_dictionaries)
+  read <- helpers$read_source_dictionary
+  withr::defer(assign("read_source_dictionary", read, envir = helpers))
+  assign("read_source_dictionary", envir = helpers, function(src_path) {
+    if (basename(src_path) == "a.db") stop("invalid input 'caf\xe9'")
+    read(src_path)
+  })
+  m <- run_merge(dir, c("a.db", "b.db"))
+  expect_equal(published(m$con)$table_name, "authors")
+  expect_match(attr(m$dict, "unreadable")[["a.db"]], "caf<e9>", fixed = TRUE)
+})
+
+test_that("a view named data_dictionary is reported, and its source merges", {
+  dir <- withr::local_tempdir()
+  make_source(dir, "a.db", c(feed_sql,
+    "CREATE VIEW data_dictionary AS SELECT 'packages' AS table_name"))
+  m <- run_merge(dir, "a.db")
+  expect_equal(m$stats[["a.db"]]$status, "merged")
+  expect_match(attr(m$dict, "unreadable")[["a.db"]], "view")
+  expect_length(grep("a.db", dictionary_note(m$con, m$stats, m$dict, dbs = "a.db")), 1L)
+})
+
+test_that("a row that is not UTF-8 is left out, and the log says which", {
+  dir <- withr::local_tempdir()
+  # E9 alone, as Latin-1 writes it.
+  bad <- "CAST(x'436166e9' AS TEXT)"
+  make_source(dir, "a.db", c(feed_sql, loose_dictionary(
+    sprintf("('packages', '', %s, NULL, NULL, NULL)", bad),
+    sprintf("('packages', 'name', 'Package name.', %s, NULL, NULL)", bad),
+    sprintf("(%s, 'name', 'Whose.', NULL, NULL, NULL)", bad),
+    "('packages', 'title', 'Title.', NULL, NULL, NULL)")))
+  con <- DBI::dbConnect(RSQLite::SQLite(), file.path(dir, "out.db"))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  log <- capture.output({
+    stats <- merge_sources(con, dir, dbs = "a.db", tables = list("a.db" = NULL))
+    expect_no_warning(dict <- merge_dictionaries(con, dir, stats, dbs = "a.db"))
+  })
+  expect_equal(published(con)$column_name, "title")
+  expect_length(attr(dict, "unreadable"), 0L)
+  expect_true("  a.db: row for packages (the table) left out, description is not UTF-8" %in% log)
+  expect_true("  a.db: row for packages.name left out, unit is not UTF-8" %in% log)
+  expect_true("  a.db: row for Caf<e9>.name left out, table_name is not UTF-8" %in% log)
+})
+
+test_that("the text of pipeline_metadata names each step of a fallback", {
+  source(file.path(getwd(), "..", "..", "pipeline_metadata.R"))
+  row <- function(man) {
+    build_pipeline_metadata(list(list(
+      cfg = list(name = "p", repo = "r/p", schedule = "daily", max_age_h = 1L),
+      release = list(tag = "current", published_at = "2026-01-01T00:00:00Z"),
+      manifest = man, repo_commit = "2026-01-02T00:00:00Z")), "2026-01-09T00:00:00Z")
+  }
+  got <- row(list(generated_at = "2026-01-03T00:00:00Z"))
+  expect_equal(c(got$last_checked, got$last_changed), rep("2026-01-03T00:00:00Z", 2))
+  got <- row(list())
+  expect_equal(c(got$last_checked, got$last_changed), rep("2026-01-02T00:00:00Z", 2))
+
+  own <- utils::read.csv(repo_file("dictionary.csv"), colClasses = "character")
+  says <- function(column, ...) {
+    text <- own$description[own$table_name == "pipeline_metadata" & own$column_name == column]
+    at <- vapply(c(...), function(w) as.integer(regexpr(w, text, fixed = TRUE)), integer(1))
+    expect_true(all(at > 0) && !is.unsorted(at), info = paste(column, text))
+  }
+  says("last_checked", "last_checked", "generated_at", "release", "commit")
+  says("last_changed", "last_changed", "generated_at", "release", "commit")
+  says("data_through", "data_through", "summary", "shard")
+  says("complete", "its complete", "bootstrap.bootstrap_complete")
 })

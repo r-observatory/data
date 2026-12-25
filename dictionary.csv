@@ -21,9 +21,9 @@ pipeline_metadata,schedule,"How often the pipeline is meant to run, in words.",,
 pipeline_metadata,expected_max_age_hours,The age beyond which the pipeline counts as stale.,hours,,computed here
 pipeline_metadata,release_tag,"Tag of the pipeline's release that was looked up: current, or the latest release.",,"No release was found, or the row is this merge's own.",GitHub
 pipeline_metadata,released_at,"When that release was published. In the merge's own row, when the data was collected.",UTC time,No release was found.,GitHub
-pipeline_metadata,last_checked,"When the pipeline last ran: as its manifest states, otherwise the later of its release and its last commit. In the merge's own row, when the data was collected.",UTC time,Not known.,computed here
-pipeline_metadata,last_changed,"When the pipeline's data last changed, as its manifest states. Without that, the later of its release and its last commit, which need not mark a change. In the merge's own row, when the data was collected.",UTC time,Not known.,computed here
-pipeline_metadata,data_through,"The last day or month the pipeline's data covers, as its manifest states it.",date or month,The manifest states none or no manifest was read.,the pipeline's manifest
+pipeline_metadata,last_checked,"When the pipeline last ran: its manifest's last_checked, or without that its generated_at, or without both the later of its release's publication and its last commit. In the merge's own row, when the data was collected.",UTC time,Not known.,computed here
+pipeline_metadata,last_changed,"When the pipeline's data last changed: its manifest's last_changed, or without that its generated_at, or without both the later of its release's publication and its last commit. Only the first says that the data changed: the others can be times of a run that changed nothing. In the merge's own row, when the data was collected.",UTC time,Not known.,computed here
+pipeline_metadata,data_through,"The last day or month the pipeline's data covers: its manifest's data_through, or without that the data_through of the manifest's summary, or without both the newest date_max among its shards.",date or month,The manifest gives none or no manifest was read.,the pipeline's manifest
 pipeline_metadata,changed_summary,How many data shards the manifest lists as changed in the last run. A manifest without such a list reads as no change.,,No manifest was read.,computed here
 pipeline_metadata,upstream_repo,GitHub repository the pipeline takes its input from and is compared with.,,The pipeline is not compared with one.,computed here
 pipeline_metadata,upstream_latest_at,Date of the newest commit in that upstream repository.,UTC time,The pipeline is not compared with one or the commit could not be read.,GitHub
@@ -31,7 +31,7 @@ pipeline_metadata,behind_upstream,1 when the upstream commit the manifest record
 pipeline_metadata,fetched_at,When the merge collected this row.,UTC time,,computed here
 pipeline_metadata,db_bytes,Size of the pipeline's database file as the merge used it.,bytes,The merge had no file from this pipeline.,computed here
 pipeline_metadata,db_sha256,SHA-256 checksum of that file.,,"The merge had no file from this pipeline, or no checksum could be computed.",computed here
-pipeline_metadata,complete,1 when the manifest says the data is complete and 0 when it says it is not.,,The manifest does not say or no manifest was read.,the pipeline's manifest
+pipeline_metadata,complete,"1 when the manifest says the data is complete and 0 when it says it is not: its complete field, or without that bootstrap.bootstrap_complete.",,The manifest does not say or no manifest was read.,the pipeline's manifest
 pipeline_metadata,verified,1 when the checksum the manifest declares matches the file the merge used and 0 when it differs.,,The manifest declares no checksum or there is no file to compare.,computed here
 r_versions,"",R versions and their release dates.,,,r-hub
 r_versions,version,R version number.,,,r-hub

@@ -1,5 +1,6 @@
 *.db
 release_notes.md
+data-dictionary.csv
 sources/
 .Rhistory
 .RData

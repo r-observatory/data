@@ -250,9 +250,9 @@ replay_index <- function(con, idx, tbl, sql) {
 }
 
 #' Copy one source DB into the output connection: every allowlisted table the
-#' source actually has, data_dictionary aside (see merge_dictionaries), created from its own CREATE TABLE so keys and
-#' WITHOUT ROWID survive, then every index the source declares on a table that
-#' copied.
+#' source actually has, data_dictionary aside (see merge_dictionaries), created
+#' from its own CREATE TABLE so keys and WITHOUT ROWID survive, then every index
+#' the source declares on a table that copied.
 #'
 #' A listed table the source does not have is not an error. The allowlist
 #' filters the source's own table list, so a table the producer has not
@@ -626,11 +626,27 @@ removal_reason_note <- function(con, n_updated) {
 dictionary_columns <- c("table_name", "column_name", "description", "unit",
                         "null_means", "source")
 
+#' A message or name as one line of valid UTF-8, a bad byte written as <e9>.
+one_line <- function(x) {
+  gsub("[\t\r\n]+", " ", iconv(x, "UTF-8", "UTF-8", sub = "byte"))
+}
+
 #' The rows of a dictionary that say something. A row needs a table and a
 #' description; column_name '' describes the table itself. An empty unit,
-#' null_means or source is NULL.
-clean_dictionary <- function(dict) {
+#' null_means or source is NULL. A row with a byte that is not UTF-8 in any
+#' field is wrong text, so it is left out and the log names it and `file`.
+clean_dictionary <- function(dict, file) {
   dict[] <- lapply(dict, as.character)
+  valid <- vapply(dict[dictionary_columns], validUTF8, logical(nrow(dict)))
+  dim(valid) <- c(nrow(dict), length(dictionary_columns))
+  for (i in which(rowSums(!valid) > 0)) {
+    column <- one_line(dict$column_name[i])
+    name <- one_line(dict$table_name[i])
+    name <- if (nzchar(column)) paste0(name, ".", column) else paste(name, "(the table)")
+    cat(sprintf("  %s: row for %s left out, %s is not UTF-8\n", file, name,
+                paste(dictionary_columns[!valid[i, ]], collapse = ", ")))
+  }
+  dict <- dict[rowSums(!valid) == 0, , drop = FALSE]
   says <- !is.na(dict$table_name) & nzchar(dict$table_name) & !is.na(dict$column_name) &
     !is.na(dict$description) & grepl("[^[:space:]]", dict$description)
   dict <- dict[says, dictionary_columns, drop = FALSE]
@@ -641,13 +657,15 @@ clean_dictionary <- function(dict) {
 }
 
 #' The data_dictionary of one source DB. NULL when it has none, and an error
-#' when it has one without the six columns.
+#' when it is a view or lacks one of the six columns.
 read_source_dictionary <- function(src_path) {
   src <- DBI::dbConnect(RSQLite::SQLite(), src_path)
   on.exit(DBI::dbDisconnect(src), add = TRUE)
-  found <- DBI::dbGetQuery(src, "SELECT name FROM sqlite_master
-    WHERE type = 'table' AND lower(name) = 'data_dictionary'")$name
-  if (!length(found)) return(NULL)
+  held <- DBI::dbGetQuery(src, "SELECT name, type FROM sqlite_master
+    WHERE type IN ('table', 'view') AND lower(name) = 'data_dictionary'")
+  if (!nrow(held)) return(NULL)
+  if (held$type != "table") stop("data_dictionary is a ", held$type, ", not a table")
+  found <- held$name
   have <- DBI::dbGetQuery(src, "SELECT name FROM pragma_table_info(?)",
                           params = list(found))$name
   lacking <- setdiff(dictionary_columns, tolower(have))
@@ -656,7 +674,7 @@ read_source_dictionary <- function(src_path) {
     'SELECT %s FROM "%s"',
     paste(sprintf("CAST(%s AS TEXT) AS %s", dictionary_columns, dictionary_columns),
           collapse = ", "),
-    found)))
+    found)), basename(src_path))
 }
 
 #' The repository's own dictionary.csv, for the tables the merge makes itself.
@@ -665,7 +683,7 @@ read_dictionary_csv <- function(path) {
                           encoding = "UTF-8", check.names = FALSE)
   lacking <- setdiff(dictionary_columns, names(dict))
   if (length(lacking)) stop("no column ", paste(lacking, collapse = ", "))
-  clean_dictionary(dict)
+  clean_dictionary(dict, basename(path))
 }
 
 #' The tables of the output, and the columns of one of them.
@@ -718,7 +736,7 @@ merge_dictionaries <- function(con, sources_dir, merge_stats, dbs = source_dbs, 
   unreadable <- character()
   cannot_read <- function(file) {
     function(e) {
-      why <- gsub("[\t\r\n]+", " ", conditionMessage(e))
+      why <- one_line(conditionMessage(e))
       cat(sprintf("  %s: its dictionary could not be read (%s)\n", file, why))
       unreadable[[file]] <<- why
       NULL
@@ -763,7 +781,11 @@ merge_dictionaries <- function(con, sources_dir, merge_stats, dbs = source_dbs, 
         mine <- tryCatch(
           match_dictionary(con, read_dictionary_csv(own), later = "pipeline_metadata"),
           error = cannot_read(basename(own)))
-        if (!is.null(mine)) DBI::dbAppendTable(con, "data_dictionary", mine)
+        if (!is.null(mine)) {
+          # A source's row for the same name stands: the key takes one.
+          key <- function(d) paste(tolower(d$table_name), tolower(d$column_name), sep = "\r")
+          DBI::dbAppendTable(con, "data_dictionary", mine[!key(mine) %in% key(taken), ])
+        }
       }
     })
   }

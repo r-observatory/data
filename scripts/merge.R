@@ -243,7 +243,7 @@ dictionary_lines <- tryCatch({
 }, error = function(e) {
   warning("Data dictionary build failed: ", conditionMessage(e))
   c("", "## Columns without a description\n",
-    paste("- The data dictionary failed:", gsub("[\t\r\n]+", " ", conditionMessage(e))))
+    paste("- The data dictionary failed:", one_line(conditionMessage(e))))
 })
 cat("\n")
 
