@@ -335,10 +335,6 @@ dbGetQuery(con, "
 
 [How to cite R Observatory](https://observe.rstats.dev/about#run). Name the release your numbers come from.
 
-## License
-
-This repository is proprietary. Copyright (c) 2026 HJJB, LLC. All rights reserved; see [LICENSE](LICENSE). The data is drawn from CRAN, Bioconductor and the other sources each pipeline names; please respect their terms. The advisories come from the [R Consortium advisory database](https://github.com/RConsortium/r-advisory-database) under the Apache License 2.0.
-
 ## Feedback
 
 Found a bug, a wrong number, or a missing package? Report it at [r-observatory/feedback](https://github.com/r-observatory/feedback/issues/new/choose). All feedback about R Observatory, the site, the data, and the pipelines, is tracked in one place.
