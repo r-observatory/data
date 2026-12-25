@@ -1,0 +1,38 @@
+table_name,column_name,description,unit,null_means,source
+copr_packages,"",CRAN packages listed in the build monitor of the Fedora COPR project iucar/cran on the day of the merge. A listed package need not have built successfully.,,,Fedora COPR
+copr_packages,name,"Package name, taken from the COPR package name without its R-CRAN- prefix.",,,Fedora COPR
+copr_packages,name_lower,"The package name in lower case, for matching without regard to case.",,,computed here
+data_dictionary,"",What the tables and columns of this database mean. It holds the rows each pipeline gives for its own tables and the merge's rows for the tables it makes.,,,computed here
+data_dictionary,table_name,The table described.,,,computed here
+data_dictionary,column_name,"The column described, or empty when the row describes the table itself.",,,computed here
+data_dictionary,description,What the table or column holds.,,,computed here
+data_dictionary,unit,The unit of the column's values.,,There is no unit.,computed here
+data_dictionary,null_means,What an empty value in the column says.,,"No meaning is stated, as for a column that is never empty.",computed here
+data_dictionary,source,Where the values come from.,,No source is stated.,computed here
+packages_fts,"","Full-text search index over the name, title, description and maintainer of packages. Its rowid is the rowid of the package's row in packages.",,,computed here
+packages_fts,name,The package name as indexed from packages.name.,,packages has no name for the row.,computed here
+packages_fts,title,The package title as indexed from packages.title.,,packages has no title for the row.,computed here
+packages_fts,description,The package description as indexed from packages.description.,,packages has no description for the row.,computed here
+packages_fts,maintainer,The maintainer as indexed from packages.maintainer.,,packages has no maintainer for the row.,computed here
+pipeline_metadata,"","One row per R Observatory pipeline, saying when it last ran and changed and which file of it went into this database.",,,computed here
+pipeline_metadata,pipeline,Name of the pipeline.,,,computed here
+pipeline_metadata,repo,The pipeline's GitHub repository.,,,computed here
+pipeline_metadata,schedule,"How often the pipeline is meant to run, in words.",,,computed here
+pipeline_metadata,expected_max_age_hours,The age beyond which the pipeline counts as stale.,hours,,computed here
+pipeline_metadata,release_tag,"Tag of the pipeline's release that was looked up: current, or the latest release.",,"No release was found, or the row is this merge's own.",GitHub
+pipeline_metadata,released_at,"When that release was published. In the merge's own row, when the data was collected.",UTC time,No release was found.,GitHub
+pipeline_metadata,last_checked,"When the pipeline last ran: its manifest's last_checked, or without that its generated_at, or without both the later of its release's publication and its last commit. In the merge's own row, when the data was collected.",UTC time,Not known.,computed here
+pipeline_metadata,last_changed,"When the pipeline's data last changed: its manifest's last_changed, or without that its generated_at, or without both the later of its release's publication and its last commit. Only the first says that the data changed: the others can be times of a run that changed nothing. In the merge's own row, when the data was collected.",UTC time,Not known.,computed here
+pipeline_metadata,data_through,"The last day or month the pipeline's data covers: its manifest's data_through, or without that the data_through of the manifest's summary, or without both the newest date_max among its shards.",date or month,The manifest gives none or no manifest was read.,the pipeline's manifest
+pipeline_metadata,changed_summary,How many data shards the manifest lists as changed in the last run. A manifest without such a list reads as no change.,,No manifest was read.,computed here
+pipeline_metadata,upstream_repo,GitHub repository the pipeline takes its input from and is compared with.,,The pipeline is not compared with one.,computed here
+pipeline_metadata,upstream_latest_at,Date of the newest commit in that upstream repository.,UTC time,The pipeline is not compared with one or the commit could not be read.,GitHub
+pipeline_metadata,behind_upstream,1 when the upstream commit the manifest records differs from the newest one and 0 when they are the same.,,"No comparison was made: there is no upstream, it could not be read or the manifest records no commit.",computed here
+pipeline_metadata,fetched_at,When the merge collected this row.,UTC time,,computed here
+pipeline_metadata,db_bytes,Size of the pipeline's database file as the merge used it.,bytes,The merge had no file from this pipeline.,computed here
+pipeline_metadata,db_sha256,SHA-256 checksum of that file.,,"The merge had no file from this pipeline, or no checksum could be computed.",computed here
+pipeline_metadata,complete,"1 when the manifest says the data is complete and 0 when it says it is not: its complete field, or without that bootstrap.bootstrap_complete.",,The manifest does not say or no manifest was read.,the pipeline's manifest
+pipeline_metadata,verified,1 when the checksum the manifest declares matches the file the merge used and 0 when it differs.,,The manifest declares no checksum or there is no file to compare.,computed here
+r_versions,"",R versions and their release dates.,,,r-hub
+r_versions,version,R version number.,,,r-hub
+r_versions,released,Date the version was released.,UTC date,,r-hub

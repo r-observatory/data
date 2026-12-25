@@ -41,6 +41,8 @@ tables_to_merge_from <- function(source_name, config) {
 # source_tables: NULL means "merge all tables"; a character vector means
 # "merge only these tables". A listed table the source does not have yet
 # copies nothing, so some are named here before their pipeline publishes them.
+# data_dictionary, a source's column descriptions, is added to every allowlist
+# below. It is never copied as it is: merge_dictionaries() builds the joined one.
 # ---------------------------------------------------------------------------
 source_dbs <- c(
   "feed.db",
@@ -161,9 +163,14 @@ source_tables <- list(
   "cran-task-views.db"           = c("cran_task_views", "cran_task_view_events", "cran_task_view_membership")
 )
 
+# Every source may describe its columns.
+source_tables <- lapply(source_tables, function(tables) {
+  if (is.null(tables)) NULL else c(tables, "data_dictionary")
+})
+
 #' Table names two sources may both bring, as table name -> the sources allowed
-#' to share it. Empty: no two sources carry one table name today.
-allowed_table_overlaps <- list()
+#' to share it. Only data_dictionary: every source may bring its own.
+allowed_table_overlaps <- list(data_dictionary = source_dbs)
 
 #' <table>__<index>, for an index whose own name is taken in the output. Cut to
 #' 64 characters, the most MySQL allows, since the viewer mirrors index names.
@@ -243,9 +250,9 @@ replay_index <- function(con, idx, tbl, sql) {
 }
 
 #' Copy one source DB into the output connection: every allowlisted table the
-#' source actually has, created from its own CREATE TABLE so keys and
-#' WITHOUT ROWID survive, then every index the source declares on a table that
-#' copied.
+#' source actually has, data_dictionary aside (see merge_dictionaries), created
+#' from its own CREATE TABLE so keys and WITHOUT ROWID survive, then every index
+#' the source declares on a table that copied.
 #'
 #' A listed table the source does not have is not an error. The allowlist
 #' filters the source's own table list, so a table the producer has not
@@ -291,6 +298,9 @@ merge_source_db <- function(con, src_path, allow) {
     tables <- tables[tables$name %in% allow, , drop = FALSE]
     cat("  Allowlist: copying only [", paste(allow, collapse = ", "), "]\n")
   }
+  # One source's descriptions must not be poured over another's, and a
+  # dictionary of the wrong shape must not fail its source.
+  tables <- tables[tolower(tables$name) != "data_dictionary", , drop = FALSE]
 
   table_stats <- list()
   failed <- character()
@@ -341,6 +351,7 @@ merge_source_db <- function(con, src_path, allow) {
     "SELECT name, tbl_name, sql FROM src.sqlite_master
      WHERE type = 'index' AND sql IS NOT NULL"
   )
+  indexes <- indexes[tolower(indexes$tbl_name) != "data_dictionary", , drop = FALSE]
   index_rows <- list(data.frame(index = character(), table = character(),
                                 created_as = character(), outcome = character(),
                                 note = character(), stringsAsFactors = FALSE))
@@ -607,4 +618,245 @@ removal_reason_note <- function(con, n_updated) {
                                      WHERE event_type = 'removed'")$n
   sprintf("Gave %d removal events CRAN's archive reason; %d keep cran-feed's text",
           as.integer(n_updated), as.integer(n_removed - n_updated))
+}
+
+# ---------------------------------------------------------------------------
+# data_dictionary: what each table and column means
+# ---------------------------------------------------------------------------
+dictionary_columns <- c("table_name", "column_name", "description", "unit",
+                        "null_means", "source")
+
+#' A message or name as one line of valid UTF-8, a bad byte written as <e9>.
+one_line <- function(x) {
+  gsub("[\t\r\n]+", " ", iconv(x, "UTF-8", "UTF-8", sub = "byte"))
+}
+
+#' The rows of a dictionary that say something. A row needs a table and a
+#' description; column_name '' describes the table itself. An empty unit,
+#' null_means or source is NULL. A row with a byte that is not UTF-8 in any
+#' field is wrong text, so it is left out and the log names it and `file`.
+clean_dictionary <- function(dict, file) {
+  dict[] <- lapply(dict, as.character)
+  valid <- vapply(dict[dictionary_columns], validUTF8, logical(nrow(dict)))
+  dim(valid) <- c(nrow(dict), length(dictionary_columns))
+  for (i in which(rowSums(!valid) > 0)) {
+    column <- one_line(dict$column_name[i])
+    name <- one_line(dict$table_name[i])
+    name <- if (nzchar(column)) paste0(name, ".", column) else paste(name, "(the table)")
+    cat(sprintf("  %s: row for %s left out, %s is not UTF-8\n", file, name,
+                paste(dictionary_columns[!valid[i, ]], collapse = ", ")))
+  }
+  dict <- dict[rowSums(!valid) == 0, , drop = FALSE]
+  says <- !is.na(dict$table_name) & nzchar(dict$table_name) & !is.na(dict$column_name) &
+    !is.na(dict$description) & grepl("[^[:space:]]", dict$description)
+  dict <- dict[says, dictionary_columns, drop = FALSE]
+  for (field in c("unit", "null_means", "source")) {
+    dict[[field]][!grepl("[^[:space:]]", dict[[field]])] <- NA_character_
+  }
+  dict
+}
+
+#' The data_dictionary of one source DB. NULL when it has none, and an error
+#' when it is a view or lacks one of the six columns.
+read_source_dictionary <- function(src_path) {
+  src <- DBI::dbConnect(RSQLite::SQLite(), src_path)
+  on.exit(DBI::dbDisconnect(src), add = TRUE)
+  held <- DBI::dbGetQuery(src, "SELECT name, type FROM sqlite_master
+    WHERE type IN ('table', 'view') AND lower(name) = 'data_dictionary'")
+  if (!nrow(held)) return(NULL)
+  if (held$type != "table") stop("data_dictionary is a ", held$type, ", not a table")
+  found <- held$name
+  have <- DBI::dbGetQuery(src, "SELECT name FROM pragma_table_info(?)",
+                          params = list(found))$name
+  lacking <- setdiff(dictionary_columns, tolower(have))
+  if (length(lacking)) stop("no column ", paste(lacking, collapse = ", "))
+  clean_dictionary(DBI::dbGetQuery(src, sprintf(
+    'SELECT %s FROM "%s"',
+    paste(sprintf("CAST(%s AS TEXT) AS %s", dictionary_columns, dictionary_columns),
+          collapse = ", "),
+    found)), basename(src_path))
+}
+
+#' The repository's own dictionary.csv, for the tables the merge makes itself.
+read_dictionary_csv <- function(path) {
+  dict <- utils::read.csv(path, colClasses = "character", na.strings = character(),
+                          encoding = "UTF-8", check.names = FALSE)
+  lacking <- setdiff(dictionary_columns, names(dict))
+  if (length(lacking)) stop("no column ", paste(lacking, collapse = ", "))
+  clean_dictionary(dict, basename(path))
+}
+
+#' The tables of the output, and the columns of one of them.
+output_tables <- function(con) {
+  DBI::dbGetQuery(con, "SELECT name FROM main.sqlite_master
+    WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")$name
+}
+output_columns <- function(con, tbl) {
+  DBI::dbGetQuery(con, "SELECT name FROM pragma_table_info(?)", params = list(tbl))$name
+}
+
+#' Rewrite a dictionary's table and column names in the output's own spelling,
+#' since SQLite matches them without regard to case. A row whose table or column
+#' is not in the output is dropped, unless its table is in `later`: one that a
+#' later step of the workflow writes.
+match_dictionary <- function(con, dict, later = character()) {
+  tables <- output_tables(con)
+  at <- match(tolower(dict$table_name), tolower(tables))
+  keep <- !is.na(at) | dict$table_name %in% later
+  for (tbl in unique(tables[at[!is.na(at)]])) {
+    rows <- which(!is.na(at) & tables[at] == tbl)
+    dict$table_name[rows] <- tbl
+    columns <- output_columns(con, tbl)
+    col_at <- match(tolower(dict$column_name[rows]), tolower(columns))
+    for_table <- !nzchar(dict$column_name[rows])
+    dict$column_name[rows] <- ifelse(for_table, "", columns[col_at])
+    keep[rows] <- for_table | !is.na(col_at)
+  }
+  dict <- dict[keep, , drop = FALSE]
+  dict[!duplicated(paste(tolower(dict$table_name), tolower(dict$column_name), sep = "\r")), ,
+       drop = FALSE]
+}
+
+#' Build data_dictionary in the output from the dictionary of each source that
+#' copied, and add the merge's own from `own`.
+#'
+#' A source describes only the tables it brought. A row about another table in
+#' the output is left out and counted as foreign; a row about a table or column
+#' that is not in the output, such as a source's state tables, is just left out.
+#'
+#' Nothing is written when no source has a row to give, so a release without any
+#' dictionary is what it was. A dictionary that cannot be read is reported and
+#' never fails its source.
+#'
+#' @return data.frame source, rows, foreign, one line per dictionary read, with
+#'   attribute "unreadable": named character, file -> why.
+merge_dictionaries <- function(con, sources_dir, merge_stats, dbs = source_dbs, own = NULL) {
+  stats <- data.frame(source = character(), rows = integer(), foreign = integer(),
+                      stringsAsFactors = FALSE)
+  unreadable <- character()
+  cannot_read <- function(file) {
+    function(e) {
+      why <- one_line(conditionMessage(e))
+      cat(sprintf("  %s: its dictionary could not be read (%s)\n", file, why))
+      unreadable[[file]] <<- why
+      NULL
+    }
+  }
+  present <- tolower(output_tables(con))
+
+  taken <- list()
+  for (db_file in dbs) {
+    brought <- names(merge_stats[[db_file]]$tables)
+    # A source that copied nothing has no table to describe.
+    if (is.null(merge_stats[[db_file]]$tables)) next
+    rows <- tryCatch({
+      dict <- read_source_dictionary(file.path(sources_dir, db_file))
+      if (!is.null(dict)) {
+        mine <- tolower(dict$table_name) %in% tolower(brought)
+        foreign <- sum(!mine & tolower(dict$table_name) %in% present)
+        dict <- match_dictionary(con, dict[mine, , drop = FALSE])
+        cat(sprintf("  %s: %d descriptions, %d about another source's table left out\n",
+                    db_file, nrow(dict), foreign))
+        stats[nrow(stats) + 1L, ] <- list(db_file, nrow(dict), foreign)
+      }
+      dict
+    }, error = cannot_read(db_file))
+    if (!is.null(rows)) taken[[db_file]] <- rows
+  }
+
+  taken <- do.call(rbind, unname(taken))
+  if (!is.null(taken) && nrow(taken)) {
+    DBI::dbWithTransaction(con, {
+      DBI::dbExecute(con, "CREATE TABLE data_dictionary (
+        table_name  TEXT NOT NULL,
+        column_name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        unit        TEXT,
+        null_means  TEXT,
+        source      TEXT,
+        PRIMARY KEY (table_name, column_name))")
+      DBI::dbAppendTable(con, "data_dictionary", taken)
+      if (!is.null(own)) {
+        # pipeline_metadata is written by collect-metadata.R, after the merge.
+        mine <- tryCatch(
+          match_dictionary(con, read_dictionary_csv(own), later = "pipeline_metadata"),
+          error = cannot_read(basename(own)))
+        if (!is.null(mine)) {
+          # A source's row for the same name stands: the key takes one.
+          key <- function(d) paste(tolower(d$table_name), tolower(d$column_name), sep = "\r")
+          DBI::dbAppendTable(con, "data_dictionary", mine[!key(mine) %in% key(taken), ])
+        }
+      }
+    })
+  }
+
+  attr(stats, "unreadable") <- unreadable
+  stats
+}
+
+#' Columns in the output that no row of data_dictionary describes, as
+#' data.frame table_name, column_name. data_dictionary itself and the tables an
+#' FTS5 index keeps for itself are not counted.
+dictionary_gaps <- function(con) {
+  tables <- DBI::dbGetQuery(con, "SELECT name, sql FROM main.sqlite_master
+    WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+  virtual <- tables$name[grepl("^CREATE VIRTUAL TABLE", tables$sql, ignore.case = TRUE)]
+  internal <- outer(virtual, c("_data", "_idx", "_content", "_docsize", "_config"), paste0)
+  names_in <- setdiff(tables$name, c("data_dictionary", internal))
+  columns <- lapply(names_in, function(tbl) output_columns(con, tbl))
+  all <- data.frame(table_name = rep(names_in, lengths(columns)),
+                    column_name = as.character(unlist(columns)), stringsAsFactors = FALSE)
+  if (!DBI::dbExistsTable(con, "data_dictionary")) return(all)
+  described <- DBI::dbGetQuery(con, "SELECT table_name, column_name FROM data_dictionary")
+  key <- function(d) paste(tolower(d$table_name), tolower(d$column_name), sep = "\r")
+  gaps <- all[!key(all) %in% key(described), , drop = FALSE]
+  rownames(gaps) <- NULL
+  gaps
+}
+
+#' The release notes' section on descriptions: how many columns of each source
+#' have none, and any dictionary that could not be read. Empty when there is
+#' neither a dictionary nor a failure to report.
+dictionary_note <- function(con, merge_stats, dict_stats, dbs = source_dbs) {
+  lines <- character()
+  if (DBI::dbExistsTable(con, "data_dictionary")) {
+    gaps <- dictionary_gaps(con)
+    owner <- rep("made by the merge", nrow(gaps))
+    for (db_file in dbs) {
+      owner[tolower(gaps$table_name) %in% tolower(names(merge_stats[[db_file]]$tables))] <- db_file
+    }
+    counts <- table(factor(owner, levels = c(dbs, "made by the merge")))
+    counts <- counts[counts > 0]
+    lines <- if (length(counts)) sprintf("- **%s**: %d", names(counts), as.integer(counts)) else "- none"
+  }
+  unreadable <- attr(dict_stats, "unreadable")
+  if (length(unreadable)) {
+    lines <- c(lines, sprintf("- %s: its dictionary could not be read (%s)",
+                              names(unreadable), unreadable))
+  }
+  if (!length(lines)) return(character())
+  c("", "## Columns without a description\n", lines)
+}
+
+#' data_dictionary as a CSV: by table, then each column's place in its table,
+#' the table's own row first. Every value is quoted and NULL is empty, written
+#' as UTF-8 whatever the locale.
+write_dictionary_csv <- function(con, path) {
+  dict <- DBI::dbGetQuery(con, sprintf("SELECT %s FROM data_dictionary ORDER BY rowid",
+                                       paste(dictionary_columns, collapse = ", ")))
+  place <- rep(NA_integer_, nrow(dict))
+  for (tbl in unique(dict$table_name)) {
+    rows <- dict$table_name == tbl
+    place[rows] <- match(dict$column_name[rows], output_columns(con, tbl))
+  }
+  place[!nzchar(dict$column_name)] <- 0L
+  # A table a later step writes has no places yet: its rows keep their order.
+  dict <- dict[order(tolower(dict$table_name), place, method = "radix"), , drop = FALSE]
+  quoted <- lapply(dict, function(v) {
+    ifelse(is.na(v), "", paste0('"', gsub('"', '""', enc2utf8(v), fixed = TRUE), '"'))
+  })
+  lines <- c(paste(dictionary_columns, collapse = ","),
+             do.call(paste, c(unname(quoted), sep = ",")))
+  writeLines(lines, path, useBytes = TRUE)
+  invisible(path)
 }

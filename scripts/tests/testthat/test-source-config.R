@@ -19,7 +19,7 @@ test_that("cran-coverage.db is registered in both merger lists", {
   expect_true("cran-coverage.db" %in% source_dbs)
   expect_equal(
     tables_to_merge_from("cran-coverage.db", source_tables),
-    c("coverage_summary", "coverage_file", "coverage_function")
+    c("coverage_summary", "coverage_file", "coverage_function", "data_dictionary")
   )
 })
 
@@ -28,12 +28,13 @@ test_that("r-base.db brings its tables, which no other source has", {
   expect_true(all(c("rbase_packages", "rbase_commits", "rbase_functions") %in% t))
   expect_false("rbase_read_state" %in% t)
   others <- unlist(source_tables[setdiff(names(source_tables), "r-base.db")])
-  expect_length(intersect(t, others), 0L)
+  # The dictionary is the one name every source may bring.
+  expect_equal(intersect(t, others), "data_dictionary")
   expect_true("r-base.db" %in% source_dbs)
 })
 
 test_that("r-base.db merges exactly the 19 tables, and keeps pipeline state out", {
-  t <- tables_to_merge_from("r-base.db", source_tables)
+  t <- setdiff(tables_to_merge_from("r-base.db", source_tables), "data_dictionary")
   expect_length(t, 19L)
   expect_false(anyDuplicated(t) > 0L)
   expect_true(all(startsWith(t, "rbase_")))
@@ -63,11 +64,11 @@ test_that("r-base is tracked on the freshness page and the scheduler runs it", {
 test_that("code-metrics DBs expose summary, api_history and detail tables", {
   expect_equal(
     tables_to_merge_from("cran-code-metrics.db", source_tables),
-    c("cran_code_summary", "cran_api_history", "cran_functions", "cran_call_edges", "cran_code_churn", "cran_archived_meta", "cran_author_package_span", "cran_vignettes", "cran_description_fields", "cran_release_notes")
+    c("cran_code_summary", "cran_api_history", "cran_functions", "cran_call_edges", "cran_code_churn", "cran_archived_meta", "cran_author_package_span", "cran_vignettes", "cran_description_fields", "cran_release_notes", "data_dictionary")
   )
   expect_equal(
     tables_to_merge_from("bioc-code-metrics.db", source_tables),
-    c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions")
+    c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions", "data_dictionary")
   )
 })
 
@@ -81,11 +82,11 @@ test_that("code-metrics DBs carry code tables (plus cran archived metadata) afte
   # cran_archived_meta table that powers removed-package detail pages.
   expect_equal(
     tables_to_merge_from("cran-code-metrics.db", source_tables),
-    c("cran_code_summary", "cran_api_history", "cran_functions", "cran_call_edges", "cran_code_churn", "cran_archived_meta", "cran_author_package_span", "cran_vignettes", "cran_description_fields", "cran_release_notes")
+    c("cran_code_summary", "cran_api_history", "cran_functions", "cran_call_edges", "cran_code_churn", "cran_archived_meta", "cran_author_package_span", "cran_vignettes", "cran_description_fields", "cran_release_notes", "data_dictionary")
   )
   expect_equal(
     tables_to_merge_from("bioc-code-metrics.db", source_tables),
-    c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions")
+    c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions", "data_dictionary")
   )
   expect_false(any(c("bioc_description_history", "bioc_release_notes_history", "bioc_release_text_versions") %in%
                    tables_to_merge_from("bioc-code-metrics.db", source_tables)))
@@ -96,11 +97,11 @@ test_that("data-metrics DBs are registered and carry only dataset tables", {
   expect_true("bioc-data-metrics.db" %in% source_dbs)
   expect_equal(
     tables_to_merge_from("cran-data-metrics.db", source_tables),
-    c("cran_datasets", "cran_dataset_versions", "cran_dataset_contents")
+    c("cran_datasets", "cran_dataset_versions", "cran_dataset_contents", "data_dictionary")
   )
   expect_equal(
     tables_to_merge_from("bioc-data-metrics.db", source_tables),
-    c("bioc_datasets", "bioc_dataset_versions", "bioc_dataset_contents")
+    c("bioc_datasets", "bioc_dataset_versions", "bioc_dataset_contents", "data_dictionary")
   )
 })
 
@@ -119,7 +120,7 @@ test_that("cran-archive exposes archive, events, name authority, history, lineag
   expect_equal(
     tables_to_merge_from("cran-archive.db", source_tables),
     c("cran_archive", "cran_archive_events", "cran_names_all", "cran_archive_history",
-      "cran_archive_lineage", "cran_archive_action_counts", "cran_tarballs")
+      "cran_archive_lineage", "cran_archive_action_counts", "cran_tarballs", "data_dictionary")
   )
 })
 
@@ -138,7 +139,7 @@ test_that("vcs-signals is registered in both merger lists", {
       "repo_package_links", "vcs_dev_tooling_rules",
       "vcs_ai_search_coverage", "vcs_ai_review_signals", "vcs_ai_outside_prs",
       "vcs_ai_ruleset_history", "vcs_repo_owner",
-      "vcs_pr_quarterly", "vcs_pr_coverage", "vcs_repo_name_history")
+      "vcs_pr_quarterly", "vcs_pr_coverage", "vcs_repo_name_history", "data_dictionary")
   )
 })
 
@@ -169,7 +170,7 @@ test_that("cran-task-views is registered in both merger lists", {
   expect_true("cran-task-views.db" %in% source_dbs)
   expect_equal(
     tables_to_merge_from("cran-task-views.db", source_tables),
-    c("cran_task_views", "cran_task_view_events", "cran_task_view_membership")
+    c("cran_task_views", "cran_task_view_events", "cran_task_view_membership", "data_dictionary")
   )
 })
 
@@ -180,7 +181,7 @@ test_that("osv-advisories is registered in both merger lists, ahead of cran-task
   expect_equal(
     tables_to_merge_from("osv-advisories.db", source_tables),
     c("advisories", "advisory_ranges", "advisory_affected_versions",
-      "advisory_upstream", "advisory_history", "advisory_meta")
+      "advisory_upstream", "advisory_history", "advisory_meta", "data_dictionary")
   )
 })
 
@@ -200,7 +201,7 @@ test_that("cran-subjects is registered in both merger lists, ahead of cran-task-
   expect_equal(
     tables_to_merge_from("cran-subjects.db", source_tables),
     c("subjects", "subject_members", "subject_task_views",
-      "collections", "collection_members", "collection_mentions")
+      "collections", "collection_members", "collection_mentions", "data_dictionary")
   )
 })
 
@@ -258,7 +259,7 @@ test_that("the Bioconductor catalogue carries its vignette list, build and VIEWS
     c("bioc_packages", "bioc_authors", "bioc_releases", "bioc_view_edges",
       "bioc_names_all", "bioc_vignettes",
       "bioc_build_reports", "bioc_build_status_history", "bioc_views_history",
-      "bioc_package_checksums")
+      "bioc_package_checksums", "data_dictionary")
   )
 })
 
@@ -266,7 +267,7 @@ test_that("autoobs brings its run record and leaves the raw counters behind", {
   # The run record tells an unaggregated day from a zero. The counters and the
   # day ledger stay in the pipeline's own assets.
   allow <- tables_to_merge_from("autoobs-downloads-summary.db", source_tables)
-  expect_equal(allow, c("autoobs_downloads_summary", "autoobs_runs"))
+  expect_equal(allow, c("autoobs_downloads_summary", "autoobs_runs", "data_dictionary"))
   expect_false(any(c("autoobs_counters", "autoobs_days") %in% allow))
 })
 
@@ -282,6 +283,14 @@ test_that("feed.db, metadata.db and queue.db stay whole sources", {
 
 test_that("no two sources are allowed to share a table name today", {
   # v2026-09-30 carries 82 source tables and no name twice. A new overlap is a
-  # decision written into allowed_table_overlaps, never a surprise.
-  expect_equal(allowed_table_overlaps, list())
+  # decision written into allowed_table_overlaps, never a surprise. The one
+  # there is: every source may bring data_dictionary, which the merge joins.
+  expect_equal(allowed_table_overlaps, list(data_dictionary = source_dbs))
+})
+
+test_that("every allowlist takes the source's data_dictionary", {
+  for (src in names(source_tables)) {
+    allow <- source_tables[[src]]
+    if (!is.null(allow)) expect_true("data_dictionary" %in% allow, info = src)
+  }
 })

@@ -223,6 +223,31 @@ cat("--- Enriching package_versions with removal reasons ---\n")
 
 cat("\n")
 
+# ---------------------------------------------------------------------------
+# Join the sources' column descriptions into data_dictionary
+# ---------------------------------------------------------------------------
+# Here, once the tables the merge makes itself exist. A missing or unreadable
+# description never costs the day's release.
+cat("--- Building data dictionary ---\n")
+dictionary_csv <- "data-dictionary.csv"
+unlink(dictionary_csv)
+dictionary_lines <- tryCatch({
+  dict_stats <- merge_dictionaries(con, sources_dir, merge_stats,
+                                   own = file.path(merge_script_dir, "..", "dictionary.csv"))
+  if (dbExistsTable(con, "data_dictionary")) {
+    write_dictionary_csv(con, dictionary_csv)
+  } else {
+    cat("  No source brings a description yet\n")
+  }
+  dictionary_note(con, merge_stats, dict_stats)
+}, error = function(e) {
+  warning("Data dictionary build failed: ", conditionMessage(e))
+  unlink(dictionary_csv)
+  c("", "## Columns without a description\n",
+    paste("- The data dictionary failed:", one_line(conditionMessage(e))))
+})
+cat("\n")
+
 cat("--- Running ANALYZE ---\n")
 dbExecute(con, "ANALYZE")
 
@@ -265,6 +290,8 @@ if (!is.null(renamed) && nrow(renamed)) {
   notes <- c(notes, sprintf("- `%s` on %s as `%s` (%s)", renamed$index, renamed$table,
                             renamed$created_as, renamed$note))
 }
+
+notes <- c(notes, dictionary_lines)
 
 notes <- c(notes, "")
 notes <- c(notes, "## Combined Tables\n")

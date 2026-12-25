@@ -851,6 +851,16 @@ jobs:
           # got data today rather than only that something went wrong.
           echo "$TAG" > release-published
 
+          # merge.R writes data-dictionary.csv only when a source brought a
+          # description. It goes up on its own, after the release is out: gh
+          # deletes a release when one of the assets it is created with fails.
+          # A missing description never costs the day's data, so a failed or
+          # hung upload is only a warning.
+          if [ -f data-dictionary.csv ]; then
+            timeout 300 gh release upload "$TAG" data-dictionary.csv ||
+              echo "::warning::data-dictionary.csv was not added to release $TAG. The database is published."
+          fi
+
       - name: Trigger viewer deploy
         if: steps.gate.outputs.proceed == 'true'
         env:

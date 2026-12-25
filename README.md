@@ -4,7 +4,7 @@ One SQLite database with everything [R Observatory](https://observe.rstats.dev) 
 
 ## Data Access
 
-Each release holds one file, `observatory.db.zst`: the database compressed with [zstd](https://facebook.github.io/zstd/). Decompress it before you open it. On 2026-12-24 it was 850 MB to download and 5.5 GB as a database.
+Each release holds `observatory.db.zst`: the database compressed with [zstd](https://facebook.github.io/zstd/). Once a pipeline describes its columns, the release also holds [`data-dictionary.csv`](#what-a-column-means). Decompress the database before you open it. On 2026-12-24 it was 850 MB to download and 5.5 GB as a database.
 
 If you need one subject only, the pipeline's own repository has a much smaller file. See [Tables](#tables) for which table comes from where.
 
@@ -113,6 +113,20 @@ dbGetQuery(con, "
   ORDER BY detected_at DESC LIMIT 20
 ")
 ```
+
+## What a column means
+
+The `data_dictionary` table holds one row per column: `table_name`, `column_name`, `description`, `unit`, `null_means` (what an empty value says) and `source`. A row with an empty `column_name` describes the table. The same rows are in `data-dictionary.csv`, which opens without the database.
+
+```r
+dbGetQuery(con, "
+  SELECT column_name, description, unit, null_means
+  FROM data_dictionary
+  WHERE table_name = 'r_versions'
+")
+```
+
+Each pipeline writes the text for its own tables, and not all do yet. The release notes count the columns without a description. A release in which no pipeline brings one has neither the table nor the file.
 
 ## Tables
 
@@ -297,6 +311,7 @@ In the code and dataset tables, `version` is the R version the package was read 
 - **packages_fts**: Full-text index over `packages` (FTS5, porter stemming). The `packages_fts_*` tables are its internals.
 - **copr_packages**: The CRAN packages built in Fedora COPR `iucar/cran`, read from COPR on the day of the merge. Key `name`.
 - **r_versions**: R versions and their release dates, from the [r-hub API](https://api.r-hub.io/rversions/r-versions). Key `version`.
+- **data_dictionary**: [What each table and column means](#what-a-column-means), joined from the pipelines. Key `table_name`, `column_name`.
 
 ## Updates
 
@@ -346,6 +361,8 @@ Found a bug, a wrong number, or a missing package? Report it at [r-observatory/f
 `.github/workflows/merge.yml` runs hourly by GitHub's cron, which delivers it one to three times a day, and at half past each hour from 18:30 to 23:30 UTC from the observe.rstats.dev origin ([ops/scheduler](ops/scheduler/README.md)). `scripts/merge_readiness.R` decides whether a run merges. It does not merge before 18:00 UTC, and it stops waiting for late sources at 22:00. `scripts/merge_gate.R` stops the release when `feed.db` or `metadata.db` is missing, corrupt or too small. A torn download, an unreadable part of `queue.db` or missing task view tables stop the merge itself. Any other failed source is published without, and the run is marked failed.
 
 `source_dbs` and `source_tables` in `scripts/merge_helpers.R` list the 23 databases read from the 21 pipelines, and the tables taken from each. `feed.db`, `metadata.db` and `queue.db` are taken whole. A listed table its pipeline does not publish yet copies nothing: today `vcs_pr_quarterly` and `vcs_pr_coverage`. `cran_check_flavors` and `cran_check_flavor_status_history` will come with `metadata.db` once cran-metadata publishes them.
+
+A source may carry a `data_dictionary` table with the six columns above. The merge never copies it as it is: it joins them, keeping only the rows about tables that source brought and columns that are in the database. A dictionary that cannot be read is named in the log and the release notes, and its source still merges. A row with a byte that is not UTF-8 is left out and named in the log. The release is created with the database alone and `data-dictionary.csv` is added to it afterwards, so a failed upload of the file does not cost the release. `dictionary.csv` here describes the tables the merge makes itself; edit it with the code that fills them.
 
 Left out on purpose: the pipelines' own state, such as `rbase_read_state`, `rbase_attached` and `rbase_offered`, and the dataset row sketches (`*_dataset_sketches`).
 
