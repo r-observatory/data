@@ -316,6 +316,14 @@ test_that("merge.R finishes when the dictionary step fails, and says so in the n
   expect_false(r$csv)
 })
 
+test_that("merge.R leaves no half-written csv behind", {
+  r <- run_merge_script(stage_sources(), override =
+    'write_dictionary_csv <- function(con, path) { writeLines("half", path); stop("disk full") }')
+  expect_equal(r$status, 0L, info = r$out)
+  expect_true("- The data dictionary failed: disk full" %in% r$notes, info = r$out)
+  expect_false(r$csv)
+})
+
 # ---------------------------------------------------------------------------
 # The release step of merge.yml, against a stand-in gh
 # ---------------------------------------------------------------------------

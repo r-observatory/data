@@ -242,6 +242,7 @@ dictionary_lines <- tryCatch({
   dictionary_note(con, merge_stats, dict_stats)
 }, error = function(e) {
   warning("Data dictionary build failed: ", conditionMessage(e))
+  unlink(dictionary_csv)
   c("", "## Columns without a description\n",
     paste("- The data dictionary failed:", one_line(conditionMessage(e))))
 })
