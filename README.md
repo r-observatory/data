@@ -213,6 +213,7 @@ Current and archived packages.
 - **cran_code_churn**: Lines added and deleted per file, per version. No key.
 - **cran_functions**: One row per function in the latest analysed version. No key.
 - **cran_call_edges**: Which function calls which in the latest analysed version. No key.
+- **cran_external_calls**: Which functions of which other packages the latest analysed version calls, and how often. No key. Empty for packages not read again since the end of December 2026.
 - **cran_vignettes**: One row per vignette per version. No key.
 - **cran_description_fields**: Selected DESCRIPTION fields of the latest analysed version. Key `package`, `field`.
 - **cran_release_notes**: The NEWS section of the latest analysed version, where one was found. Key `package`.
@@ -232,6 +233,7 @@ As for CRAN, but for every Bioconductor release: `version` in these tables is th
 - **bioc_code_churn**: Lines added and deleted per file, per release. No key.
 - **bioc_functions**: One row per function per release. No key.
 - **bioc_call_edges**: Which function calls which, per release. No key.
+- **bioc_external_calls**: Which functions of which other packages the latest analysed release calls, and how often. No key. Empty for packages not read again since the end of December 2026.
 - **bioc_description_fields**: Selected DESCRIPTION fields of the latest analysed release. Key `package`, `field`.
 - **bioc_release_notes**: The NEWS section of the latest analysed release, where one was found. Key `package`.
 - **bioc_datasets**: One row per dataset in a package. Key `package`, `name`.
@@ -340,7 +342,7 @@ dbGetQuery(con, "
 - **`authors` and `bioc_authors` lack packages without `Authors@R`**, about 3,000 on CRAN. For Bioconductor, `bioc_packages.author_text` has the plain text.
 - **`package_version_history` is not complete** for older releases. `cran_tarballs` has every source tarball CRAN lists.
 - **`removal_reason` in `package_versions`** is CRAN's own, from the `cran_archive_history` episode nearest the removal within 7 days. With no such episode it reads "no longer on CRAN".
-- **`cran_functions` and `cran_call_edges` hold one version per package**, the Bioconductor and R tables all releases.
+- **`cran_functions`, `cran_call_edges` and `cran_external_calls` hold one version per package**, and `bioc_external_calls` one release. The Bioconductor and R tables for functions and call edges have all releases.
 - **`exports_added` and `exports_removed`** are JSON arrays. In `rbase_api_history`, `[]` means compared and none, and NULL means not compared; the [r-base README](https://github.com/r-observatory/r-base#exports) says when.
 - **Coverage from covr 3 and covr 4 does not compare**: covr 4 counts more strictly. `covr_version` says which was used.
 - **Queue times are UTC**, but `submitted_at` and `mtime` are as CRAN's server shows them, on Vienna time.
