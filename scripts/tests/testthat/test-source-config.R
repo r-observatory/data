@@ -64,11 +64,11 @@ test_that("r-base is tracked on the freshness page and the scheduler runs it", {
 test_that("code-metrics DBs expose summary, api_history and detail tables", {
   expect_equal(
     tables_to_merge_from("cran-code-metrics.db", source_tables),
-    c("cran_code_summary", "cran_api_history", "cran_functions", "cran_call_edges", "cran_code_churn", "cran_archived_meta", "cran_author_package_span", "cran_vignettes", "cran_description_fields", "cran_release_notes", "data_dictionary")
+    c("cran_code_summary", "cran_api_history", "cran_functions", "cran_call_edges", "cran_external_calls", "cran_code_churn", "cran_archived_meta", "cran_author_package_span", "cran_vignettes", "cran_description_fields", "cran_release_notes", "data_dictionary")
   )
   expect_equal(
     tables_to_merge_from("bioc-code-metrics.db", source_tables),
-    c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions", "data_dictionary")
+    c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_external_calls", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions", "data_dictionary")
   )
 })
 
@@ -82,11 +82,11 @@ test_that("code-metrics DBs carry code tables (plus cran archived metadata) afte
   # cran_archived_meta table that powers removed-package detail pages.
   expect_equal(
     tables_to_merge_from("cran-code-metrics.db", source_tables),
-    c("cran_code_summary", "cran_api_history", "cran_functions", "cran_call_edges", "cran_code_churn", "cran_archived_meta", "cran_author_package_span", "cran_vignettes", "cran_description_fields", "cran_release_notes", "data_dictionary")
+    c("cran_code_summary", "cran_api_history", "cran_functions", "cran_call_edges", "cran_external_calls", "cran_code_churn", "cran_archived_meta", "cran_author_package_span", "cran_vignettes", "cran_description_fields", "cran_release_notes", "data_dictionary")
   )
   expect_equal(
     tables_to_merge_from("bioc-code-metrics.db", source_tables),
-    c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions", "data_dictionary")
+    c("bioc_code_summary", "bioc_api_history", "bioc_functions", "bioc_call_edges", "bioc_external_calls", "bioc_code_churn", "bioc_description_fields", "bioc_release_notes", "bioc_release_versions", "data_dictionary")
   )
   expect_false(any(c("bioc_description_history", "bioc_release_notes_history", "bioc_release_text_versions") %in%
                    tables_to_merge_from("bioc-code-metrics.db", source_tables)))
