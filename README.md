@@ -152,7 +152,6 @@ Grouped by the pipeline they come from, with the key of each. "No key" means the
 - **authors**: One row per person per current package, from `Authors@R`. Key `id`.
 - **packages_enrichment**: The URL and BugReports fields. Key `name`.
 - **package_news**: The newest NEWS section of the first 200 packages in CRAN's list only. Use `cran_release_notes` instead. Key `id`.
-- **removal_reasons**: Empty. A removal's reason is in `package_versions` and `cran_archive_history`. Key `package`.
 
 ### Downloads
 

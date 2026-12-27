@@ -99,8 +99,9 @@ gate_min_output_bytes <- function() 1500000000
 #' Row floors are per table and sit far below live values (packages 24331,
 #' authors 62393, cran_check_results 315848). The packages floor deliberately
 #' mirrors the viewer's own 15000, so the merger never publishes something the
-#' viewer would refuse. removal_reasons legitimately ships zero rows, so no
-#' blanket "every table from this source is non-empty" rule is applied.
+#' viewer would refuse. cran_maintainer_bounces can be empty when nothing
+#' is wrong, so no blanket "every table from this source is non-empty" rule is
+#' applied.
 gate_fatal_sources <- function() {
   list(
     "feed.db" = list(
