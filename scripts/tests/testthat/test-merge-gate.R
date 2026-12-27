@@ -269,8 +269,8 @@ test_that("a full feed.db passes the row floor", {
 })
 
 test_that("metadata.db is judged per table, so a legitimately empty table is fine", {
-  # cran_maintainer_bounces can be empty when nothing is wrong, so only authors
-  # and cran_check_results carry floors.
+  # removal_reasons was empty in most releases until it was dropped in December
+  # 2026. Only authors and cran_check_results carry floors.
   res <- evaluate_freshness_gate(
     meta = meta_row("cran-metadata", "2026-07-22T08:11:22Z", "2026-07-22T08:11:22Z",
                     "2026-07-22T08:11:22Z", 30L),
@@ -279,7 +279,7 @@ test_that("metadata.db is judged per table, so a legitimately empty table is fin
     config = list(cfg_entry("cran-metadata", "metadata.db")),
     now_iso = now,
     row_counts = list(authors = 62393, cran_check_results = 315848,
-                      cran_maintainer_bounces = 0),
+                      removal_reasons = 0),
     output_bytes = NA_real_)
 
   expect_equal(res$rows$verdict, "ok")
