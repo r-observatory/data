@@ -117,11 +117,11 @@ source_tables <- list(
   "bioc-data-metrics.db"         = c("bioc_datasets", "bioc_dataset_versions", "bioc_dataset_contents"),
   # R itself: its releases, the packages that ship with it, R Core, commits to its
   # sources, and the code and datasets of its own packages. The pipeline's state
-  # (rbase_read_state, rbase_attached, rbase_offered) stays out, and so do the
+  # (rbase_read_state, rbase_attached, rbase_offered, rbase_core_listed) stays out, and so do the
   # dataset row sketches (rbase_dataset_sketches), as for every other source.
   "r-base.db"                    = c("rbase_releases", "rbase_packages", "rbase_package_releases", "rbase_recommended",
                                      "rbase_core_members", "rbase_authors", "rbase_accounts",
-                                     "rbase_commits", "rbase_commit_packages",
+                                     "rbase_commits", "rbase_commit_packages", "rbase_commit_credits",
                                      "rbase_code_summary", "rbase_api_history", "rbase_functions", "rbase_call_edges",
                                      "rbase_code_churn", "rbase_description_fields", "rbase_release_notes",
                                      "rbase_datasets", "rbase_dataset_versions", "rbase_dataset_contents"),
