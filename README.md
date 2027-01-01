@@ -136,10 +136,8 @@ Grouped by the pipeline they come from, with the key of each. "No key" means the
 
 - **packages**: One row per package on CRAN now. Key `name`.
 - **package_versions**: Log of packages added, updated and removed (`event_type`). Key `id`.
-- **package_version_history**: One row per release, with its date and the size of its compressed tarball. Key `package`, `version`.
+- **package_version_history**: One row per release, also of packages that left CRAN, with its date and the size of its compressed tarball. Key `package`, `version`.
 - **reverse_dependencies**: Which package depends on which, and how (`type`). Key `package`, `rev_package`, `type`.
-- **version_history_backfill**: The packages whose CRAN archive has been read into `package_version_history`. Key `package`.
-- **version_history_backfill_state**: State of that backfill. Key `key`.
 
 ### [cran-metadata](https://github.com/r-observatory/cran-metadata): checks, authors, links, daily at 06:00 UTC
 
@@ -152,7 +150,6 @@ Grouped by the pipeline they come from, with the key of each. "No key" means the
 - **authors**: One row per person per current package, from `Authors@R`. Key `id`.
 - **packages_enrichment**: The URL and BugReports fields. Key `name`.
 - **package_news**: The newest NEWS section of the first 200 packages in CRAN's list only. Use `cran_release_notes` instead. Key `id`.
-- **removal_reasons**: Empty. A removal's reason is in `package_versions` and `cran_archive_history`. Key `package`.
 
 ### Downloads
 
@@ -340,7 +337,7 @@ dbGetQuery(con, "
 - **Download counts of different channels do not compare.** Each counts its own thing over its own period: conda-forge and Bioconda, for example, end weeks earlier than CRAN. Look at `data_through`, and read the channel's README before you add figures up.
 - **`trend`** in the download tables is a change in percent, not a slope.
 - **`authors` and `bioc_authors` lack packages without `Authors@R`**, about 3,000 on CRAN. For Bioconductor, `bioc_packages.author_text` has the plain text.
-- **`package_version_history` is not complete** for older releases. `cran_tarballs` has every source tarball CRAN lists.
+- **`package_version_history` has rounded sizes**, most of them as CRAN's directory listing shows them. `cran_tarballs` has the size in bytes.
 - **`removal_reason` in `package_versions`** is CRAN's own, from the `cran_archive_history` episode nearest the removal within 7 days. With no such episode it reads "no longer on CRAN".
 - **`cran_functions`, `cran_call_edges` and `cran_external_calls` hold one version per package**, and `bioc_external_calls` one release. The Bioconductor and R tables for functions and call edges have all releases.
 - **`exports_added` and `exports_removed`** are JSON arrays. In `rbase_api_history`, `[]` means compared and none, and NULL means not compared; the [r-base README](https://github.com/r-observatory/r-base#exports) says when.

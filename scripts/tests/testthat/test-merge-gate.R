@@ -269,8 +269,8 @@ test_that("a full feed.db passes the row floor", {
 })
 
 test_that("metadata.db is judged per table, so a legitimately empty table is fine", {
-  # removal_reasons really does ship zero rows, so only authors and
-  # cran_check_results carry floors.
+  # removal_reasons was empty in most releases until it was dropped in December
+  # 2026. Only authors and cran_check_results carry floors.
   res <- evaluate_freshness_gate(
     meta = meta_row("cran-metadata", "2026-07-22T08:11:22Z", "2026-07-22T08:11:22Z",
                     "2026-07-22T08:11:22Z", 30L),

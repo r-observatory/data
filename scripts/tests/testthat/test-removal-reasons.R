@@ -219,6 +219,6 @@ test_that("merge.R gives removal reasons inside the enrichment transaction", {
   expect_length(call, 1L)
   expect_true(any(begin < call) && any(commit > call))
   expect_length(grep("removal_reason_note(con, n_updated)", src, fixed = TRUE), 1L)
-  # removal_reasons is empty upstream and no longer read.
+  # cran-metadata's table of that name is not read. It is no longer published.
   expect_false(any(grepl("FROM removal_reasons", src, fixed = TRUE)))
 })
