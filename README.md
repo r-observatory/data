@@ -290,11 +290,12 @@ In the code and dataset tables, `version` is the R version the package was read 
 - **rbase_packages**: One row per base package that ships with R, as of its newest release. `attached = 1` marks a package R attaches at start-up. Key `name`.
 - **rbase_package_releases**: One row per base package per R release, from that release's DESCRIPTION. Key `package`, `r_version`.
 - **rbase_recommended**: Which recommended packages a release ships. Key `r_version`, `package`.
-- **rbase_core_members**: R Core members, past and present. No key.
+- **rbase_core_members**: R Core members, past and present, with the first R release that lists each of them. No key.
 - **rbase_authors**: The authors the packages' DESCRIPTION files credit. No key.
-- **rbase_accounts**: The person behind an account name in R's commit log. Only the accounts confirmed from R's own files have a row. Key `account`.
+- **rbase_accounts**: The accounts in R's commit log and the person behind each, where that is known. `shared = 1` marks an account that is no single person's. Key `account`.
 - **rbase_commits**: One row per commit to the main branch (trunk) of R's sources. Commits to release branches are not included. Key `revision`.
 - **rbase_commit_packages**: The packages a commit touched. Key `revision`, `package`.
+- **rbase_commit_credits**: People from outside R Core whom a commit's first line credits, such as after "thanks to". Many commits that use somebody's patch name nobody. Key `revision`, `name`.
 - **rbase_code_summary**: One row per package per R release, one column per metric. No key; indexed on `package`, `version`.
 - **rbase_api_history**: Functions exported and no longer exported, per R release. No key.
 - **rbase_functions**: One row per function per R release. No key.
