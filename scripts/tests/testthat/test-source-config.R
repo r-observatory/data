@@ -33,13 +33,13 @@ test_that("r-base.db brings its tables, which no other source has", {
   expect_true("r-base.db" %in% source_dbs)
 })
 
-test_that("r-base.db merges exactly the 20 tables, and keeps pipeline state out", {
+test_that("r-base.db merges exactly the 22 tables, and keeps pipeline state out", {
   t <- setdiff(tables_to_merge_from("r-base.db", source_tables), "data_dictionary")
-  expect_length(t, 20L)
+  expect_length(t, 22L)
   expect_false(anyDuplicated(t) > 0L)
   expect_true(all(startsWith(t, "rbase_")))
   # Pipeline state, and the row sketches every source keeps out.
-  expect_false(any(c("rbase_read_state", "rbase_attached", "rbase_offered", "rbase_core_listed", "rbase_dataset_sketches") %in% t))
+  expect_false(any(c("rbase_read_state", "rbase_attached", "rbase_offered", "rbase_core_listed", "rbase_line_rules", "rbase_dataset_sketches") %in% t))
 })
 
 test_that("the merge workflow downloads r-base from its current release", {

@@ -295,6 +295,8 @@ In the code and dataset tables, `version` is the R version the package was read 
 - **rbase_commits**: One row per commit to the main branch (trunk) of R's sources. Commits to release branches are not included. Key `revision`.
 - **rbase_commit_packages**: The packages a commit touched. Key `revision`, `package`.
 - **rbase_commit_credits**: People from outside R Core whom a commit's first line credits, such as after "thanks to". Many commits that use somebody's patch name nobody. Key `revision`, `name`.
+- **rbase_commit_lines**: How many lines a commit added and deleted, by kind of file, such as R code, compiled code, tests or help. A commit that changed no line of text has no row. Key `revision`, `kind`.
+- **rbase_release_tests**: R's own tests in each release, by the folder they are in: scripts, lines, checks and saved outputs. Key `r_version`, `place`.
 - **rbase_code_summary**: One row per package per R release, one column per metric. No key; indexed on `package`, `version`.
 - **rbase_api_history**: Functions exported and no longer exported, per R release. No key.
 - **rbase_functions**: One row per function per R release. No key.
